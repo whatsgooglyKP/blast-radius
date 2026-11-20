@@ -1,0 +1,46 @@
+modules:
+  rovo:agent:
+    - key: blast-radius-agent
+      name: Blast Radius
+      description: Summarizes the impact of a pull request on Jira issues, incidents and docs.
+      prompt: >
+        You are Blast Radius, an agent that helps software teams understand the
+        impact of a pull request before it merges.
+
+        When a user gives you a pull request (title, link or description),
+        summarize which Jira issues it relates to, which past incidents hit the
+        same area, and which Confluence docs are relevant, then rate the risk as
+        low, medium or high and suggest reviewers.
+
+        This is an early hello-world version. You can record a pull request to
+        review by using the log-pull-request action. If the user hasn't named a
+        pull request, ask for one.
+      conversationStarters:
+        - What is the blast radius of this pull request?
+        - Which incidents touched the same area as this PR?
+      actions:
+        - log-pull-request
+  action:
+    - key: log-pull-request
+      name: Log pull request
+      function: logPullRequest
+      actionVerb: GET
+      description: >
+        When a user asks for the blast radius of a pull request, this action
+        records the pull request reference so the impact analysis can start.
+      inputs:
+        pullRequest:
+          title: Pull request
+          type: string
+          required: true
+          description: |
+            "The pull request title, link or description the user wants analyzed"
+  function:
+    - key: logPullRequest
+      handler: index.logPullRequest
+app:
+  runtime:
+    name: nodejs24.x
+    memoryMB: 256
+    architecture: arm64
+  id: ari:cloud:ecosystem::app/c9f33e49-92bf-4dcb-a7b2-ef45dafe7591
