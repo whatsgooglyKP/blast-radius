@@ -1,0 +1,34 @@
+modules:
+  bitbucket:repoPullRequestOverviewPanel:
+    - key: blast-radius-panel
+      title: Blast Radius
+      resource: main
+      render: native
+      resolver:
+        function: resolver
+  bitbucket:mergeCheck:
+    - key: blast-radius-check
+      function: merge-check-fn
+      name: Blast Radius review
+      description: Informational check that reports the Jira work items linked to this pull request.
+      triggers:
+        - on-code-pushed
+        - on-merge
+  function:
+    - key: resolver
+      handler: index.handler
+    - key: merge-check-fn
+      handler: index.mergeCheck
+resources:
+  - key: main
+    path: src/frontend/index.jsx
+permissions:
+  scopes:
+    - read:pullrequest:bitbucket
+    - read:repository:bitbucket
+app:
+  runtime:
+    name: nodejs24.x
+    memoryMB: 256
+    architecture: arm64
+  id: ari:cloud:ecosystem::app/e4e6dcf9-385f-45ec-a193-5c1785e1f2ac

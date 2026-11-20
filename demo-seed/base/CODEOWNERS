@@ -1,0 +1,8 @@
+# Code owners for the Blast Radius demo service.
+# Blast Radius reads this file to suggest reviewers.
+# Format: <path pattern> <owner> [<owner> ...]
+
+*                    @kevinpolymath
+src/payments/        @kevinpolymath
+src/checkout/        @kevinpolymath
+test/                @kevinpolymath

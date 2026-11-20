@@ -1,0 +1,12 @@
+{
+  "name": "blast-radius-demo-checkout",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Tiny checkout and payments service used to demo Blast Radius.",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "license": "MIT"
+}
