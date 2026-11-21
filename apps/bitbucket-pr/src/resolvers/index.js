@@ -1,12 +1,11 @@
 import Resolver from '@forge/resolver';
-import { loadPullRequestContext } from '../lib/prContext';
+import { buildReport } from '../lib/blastRadius';
 
 const resolver = new Resolver();
 
 /**
  * Called by the Blast Radius overview panel. Forge gives us the workspace,
- * repository and pull request ids in the invocation context, so the frontend
- * does not need to send anything.
+ * repository and pull request ids in the invocation context.
  */
 resolver.define('getPullRequestSummary', async ({ context }) => {
   const extension = context.extension || {};
@@ -19,9 +18,13 @@ resolver.define('getPullRequestSummary', async ({ context }) => {
   }
 
   try {
-    const summary = await loadPullRequestContext({ workspaceId, repositoryId, pullRequestId });
-    console.log(`Panel summary for PR #${pullRequestId}: keys=${summary.jiraKeys.join(',') || 'none'}`);
-    return { summary };
+    const report = await buildReport({ workspaceId, repositoryId, pullRequestId });
+    console.log(
+      `Panel PR #${pullRequestId}: keys=${report.summary.jiraKeys.join(',') || 'none'} risk=${
+        report.impact ? report.impact.riskLevel : 'n/a'
+      }`
+    );
+    return report;
   } catch (error) {
     console.error('Panel failed to load PR context:', error.message);
     return { error: error.message };

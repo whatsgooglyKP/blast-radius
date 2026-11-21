@@ -85,6 +85,8 @@ export const loadPullRequestContext = async ({ workspaceId, repositoryId, pullRe
 
   return {
     id: pr.id,
+    url: pr.links && pr.links.html ? pr.links.html.href : '',
+    sourceCommit: pr.source && pr.source.commit ? pr.source.commit.hash : '',
     title: pr.title,
     state: pr.state,
     author: pr.author ? pr.author.display_name : 'unknown',

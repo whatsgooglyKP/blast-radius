@@ -10,7 +10,9 @@ modules:
     - key: blast-radius-check
       function: merge-check-fn
       name: Blast Radius review
-      description: Informational check that reports the Jira work items linked to this pull request.
+      description: Informational check that reports the risk level, past incidents,
+        and Confluence decisions related to this pull request. Never blocks a
+        merge.
       triggers:
         - on-code-pushed
         - on-merge
@@ -26,6 +28,10 @@ permissions:
   scopes:
     - read:pullrequest:bitbucket
     - read:repository:bitbucket
+  external:
+    fetch:
+      backend:
+        - address: https://2f8cfec0-dab6-4dc7-b0d4-2130af33ce60.webtrigger.atlassian.app
 app:
   runtime:
     name: nodejs24.x

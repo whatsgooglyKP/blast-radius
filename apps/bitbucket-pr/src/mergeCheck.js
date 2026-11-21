@@ -1,9 +1,9 @@
-import { loadPullRequestContext } from './lib/prContext';
+import { buildReport, summarizeForMergeCheck } from './lib/blastRadius';
 
 /**
- * Informational Blast Radius merge check. It always passes (so it never
- * blocks a merge, which matters on Bitbucket Free) and reports which Jira
- * work items it detected. Later phases will add a real risk rating.
+ * Informational Blast Radius merge check. It always passes (it never blocks a
+ * merge) and reports the risk level plus how many past incidents and
+ * Confluence decisions relate to the change.
  */
 export const run = async (event) => {
   const workspaceId = event.workspace && event.workspace.uuid;
@@ -12,15 +12,11 @@ export const run = async (event) => {
   const trigger = event.trigger ? event.trigger.type : 'unknown';
 
   try {
-    const summary = await loadPullRequestContext({ workspaceId, repositoryId, pullRequestId });
-    const keys = summary.jiraKeys;
-    const message = keys.length
-      ? `Blast Radius: linked Jira work ${keys.join(', ')}; ${summary.files.length} file(s) changed. Full impact analysis coming soon.`
-      : 'Blast Radius: no Jira key found in the title, branch, or commits. Add one (for example PAY-142) so we can trace the impact.';
+    const report = await buildReport({ workspaceId, repositoryId, pullRequestId });
+    const message = summarizeForMergeCheck(report).slice(0, 1000);
     console.log(`Merge check (${trigger}) PR #${pullRequestId}: ${message}`);
     return { success: true, message };
   } catch (error) {
-    // Never fail the check because of our own errors; just say so.
     console.error(`Merge check (${trigger}) PR #${pullRequestId} error:`, error.message);
     return { success: true, message: 'Blast Radius could not read this pull request yet; check skipped.' };
   }

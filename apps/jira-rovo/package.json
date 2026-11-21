@@ -4,5 +4,8 @@
   "description": "Blast Radius Rovo agent (Jira/Confluence side)",
   "main": "index.js",
   "private": true,
-  "license": "MIT"
+  "license": "MIT",
+  "dependencies": {
+    "@forge/api": "^8.5.0"
+  }
 }
