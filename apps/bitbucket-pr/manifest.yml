@@ -16,22 +16,35 @@ modules:
       triggers:
         - on-code-pushed
         - on-merge
+  bitbucket:workspaceSettingsMenuPage:
+    - key: blast-radius-settings
+      title: Blast Radius
+      resource: settings
+      render: native
+      resolver:
+        function: settings-resolver
   function:
     - key: resolver
       handler: index.handler
+    - key: settings-resolver
+      handler: index.settingsHandler
     - key: merge-check-fn
       handler: index.mergeCheck
 resources:
   - key: main
     path: src/frontend/index.jsx
+  - key: settings
+    path: src/frontend/settings.jsx
 permissions:
   scopes:
     - read:pullrequest:bitbucket
     - read:repository:bitbucket
+    - read:workspace:bitbucket
+    - storage:app
   external:
     fetch:
       backend:
-        - address: https://2f8cfec0-dab6-4dc7-b0d4-2130af33ce60.webtrigger.atlassian.app
+        - address: '*.webtrigger.atlassian.app'
 app:
   runtime:
     name: nodejs24.x

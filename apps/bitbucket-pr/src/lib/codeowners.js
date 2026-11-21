@@ -14,7 +14,8 @@ export const parseCodeowners = (text) =>
     .map((line) => line.replace(/#.*/, '').trim())
     .filter(Boolean)
     .map((line) => {
-      const [pattern, ...owners] = line.split(/\s+/);
+      // Owners may be @handle, email, or @"Display Name" (quoted, with spaces).
+      const [pattern, ...owners] = line.match(/@"[^"]*"|\S+/g) || [];
       return { pattern, owners: owners.filter((o) => o.startsWith('@') || o.includes('@')) };
     })
     .filter((rule) => rule.owners.length);

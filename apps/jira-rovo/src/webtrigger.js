@@ -1,5 +1,7 @@
-import crypto from 'node:crypto';
 import { analyzePullRequest } from './lib/analyze';
+import { isAuthorized } from './lib/connection';
+import { runDigest } from './lib/digest';
+import { saveAnalysis } from './lib/store';
 
 const json = (statusCode, body) => ({
   statusCode,
@@ -12,26 +14,21 @@ const header = (request, name) => {
   return Array.isArray(value) ? value[0] : value;
 };
 
-const secretMatches = (given) => {
-  const expected = process.env.BLAST_RADIUS_SECRET;
-  if (!expected || !given) return false;
-  const a = Buffer.from(String(given));
-  const b = Buffer.from(expected);
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
+const guard = async (request) => {
+  if (String(request.method || 'POST').toUpperCase() !== 'POST') return json(405, { error: 'Use POST.' });
+  if (!(await isAuthorized(header(request, 'x-blast-radius-secret')))) return json(401, { error: 'Unauthorized.' });
+  return null;
 };
 
 /**
- * POST { jiraKeys: [], changedFiles: [], prTitle, prUrl }
+ * POST { jiraKeys: [], changedFiles: [], prTitle, prUrl, prRisk? }
  * Header: x-blast-radius-secret: <shared secret>
- * Called by the Bitbucket PR app; returns the impact summary as JSON.
+ * Called by the Bitbucket PR app; returns the impact summary as JSON and
+ * stores it for the weekly digest.
  */
 export const analyzeWebtrigger = async (request) => {
-  if (String(request.method || 'POST').toUpperCase() !== 'POST') {
-    return json(405, { error: 'Use POST.' });
-  }
-  if (!secretMatches(header(request, 'x-blast-radius-secret'))) {
-    return json(401, { error: 'Unauthorized.' });
-  }
+  const denied = await guard(request);
+  if (denied) return denied;
   let payload;
   try {
     payload = JSON.parse(request.body || '{}');
@@ -43,6 +40,13 @@ export const analyzeWebtrigger = async (request) => {
   }
   try {
     const result = await analyzePullRequest(payload);
+    // Connection tests send no keys or files; don't put them in the digest.
+    const isTest = !payload.jiraKeys.length && !payload.changedFiles.length;
+    try {
+      if (!isTest) await saveAnalysis(result);
+    } catch (e) {
+      console.warn('Could not store analysis for digest:', e.message);
+    }
     console.log(
       `Analyzed ${payload.prUrl || payload.prTitle || 'PR'}: risk=${result.riskLevel} incidents=${result.relatedIncidents.length} decisions=${result.confluenceDecisions.length}`
     );
@@ -50,5 +54,17 @@ export const analyzeWebtrigger = async (request) => {
   } catch (e) {
     console.error('Analysis failed:', e.message);
     return json(500, { error: 'Analysis failed.' });
+  }
+};
+
+/** POST (same secret header): build the weekly digest page right now. */
+export const digestWebtrigger = async (request) => {
+  const denied = await guard(request);
+  if (denied) return denied;
+  try {
+    return json(200, await runDigest());
+  } catch (e) {
+    console.error('Digest failed:', e.message);
+    return json(500, { error: e.message });
   }
 };

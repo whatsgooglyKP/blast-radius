@@ -12,7 +12,7 @@ export const run = async (event) => {
   const trigger = event.trigger ? event.trigger.type : 'unknown';
 
   try {
-    const report = await buildReport({ workspaceId, repositoryId, pullRequestId });
+    const report = await buildReport({ workspaceId, repositoryId, pullRequestId, withMembers: false });
     const message = summarizeForMergeCheck(report).slice(0, 1000);
     console.log(`Merge check (${trigger}) PR #${pullRequestId}: ${message}`);
     return { success: true, message };

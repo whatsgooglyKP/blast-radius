@@ -78,17 +78,33 @@ export const fileSearchTerms = (changedFiles) => {
   return [...terms].slice(0, 12);
 };
 
-/** Pure risk scoring so it can be unit tested. */
-export const scoreRisk = ({ changedFiles, incidents, openBlockers, decisions }) => {
+/**
+ * Pure risk scoring so it can be unit tested.
+ *
+ * If the PR app sends its own path/diff/test heuristics (prRisk), those are
+ * the base and this only adds what needs Jira/Confluence: past incidents and
+ * open blockers. Otherwise (direct calls, Rovo) it scores sensitive paths
+ * itself. Thresholds: high >= 4, medium >= 2.
+ */
+export const scoreRisk = ({ changedFiles, incidents, openBlockers, decisions, prRisk }) => {
   const reasons = [];
   let score = 0;
-  const isTest = (f) => /(^|\/)(test|tests|__tests__|spec)\//i.test(f) || /\.(test|spec)\.[a-z]+$/i.test(f);
-  const sensitive = [
-    ...new Set(changedFiles.filter((f) => !isTest(f) && SENSITIVE_PATH.test(f)).map((f) => dirname(f) || f)),
-  ];
-  if (sensitive.length) {
-    score += 2;
-    reasons.push(`Touches a sensitive area (${sensitive.slice(0, 3).join(', ')}).`);
+  if (prRisk && typeof prRisk.score === 'number') {
+    score += Math.max(0, Math.min(prRisk.score, 6));
+    for (const r of (prRisk.reasons || []).slice(0, 6)) reasons.push(String(r).slice(0, 200));
+  } else {
+    const isTest = (f) => /(^|\/)(test|tests|__tests__|spec)\//i.test(f) || /\.(test|spec)\.[a-z]+$/i.test(f);
+    const sensitive = [
+      ...new Set(changedFiles.filter((f) => !isTest(f) && SENSITIVE_PATH.test(f)).map((f) => dirname(f) || f)),
+    ];
+    if (sensitive.length) {
+      score += 2;
+      reasons.push(`Touches a sensitive area (${sensitive.slice(0, 3).join(', ')}).`);
+    }
+    if (changedFiles.length > 20) {
+      score += 1;
+      reasons.push(`Large change: ${changedFiles.length} files.`);
+    }
   }
   if (incidents.length) {
     score += Math.min(incidents.length, 2);
@@ -106,16 +122,12 @@ export const scoreRisk = ({ changedFiles, incidents, openBlockers, decisions }) 
   if (decisions.length) {
     reasons.push(`${decisions.length} Confluence decision page${decisions.length > 1 ? 's' : ''} cover this code; check the change follows them.`);
   }
-  if (changedFiles.length > 20) {
-    score += 1;
-    reasons.push(`Large change: ${changedFiles.length} files.`);
-  }
   const riskLevel = score >= 4 ? 'high' : score >= 2 ? 'medium' : 'low';
   if (!reasons.length) reasons.push('No sensitive paths, past incidents, or open blockers found.');
   return { riskLevel, riskScore: score, riskReasons: reasons };
 };
 
-export const analyzePullRequest = async ({ jiraKeys = [], changedFiles = [], prTitle = '', prUrl = '' }) => {
+export const analyzePullRequest = async ({ jiraKeys = [], changedFiles = [], prTitle = '', prUrl = '', prRisk = null }) => {
   const base = await siteBaseUrl();
   const notes = [];
   const keys = [...new Set(jiraKeys.filter((k) => /^[A-Z][A-Z0-9]{1,9}-\d+$/.test(k)))].slice(0, MAX_KEYS);
@@ -272,7 +284,7 @@ export const analyzePullRequest = async ({ jiraKeys = [], changedFiles = [], prT
     .slice(0, 5);
 
   // 5. Risk.
-  const risk = scoreRisk({ changedFiles: files, incidents: relatedIncidents, openBlockers, decisions: confluenceDecisions });
+  const risk = scoreRisk({ changedFiles: files, incidents: relatedIncidents, openBlockers, decisions: confluenceDecisions, prRisk });
 
   return {
     pullRequest: { title: prTitle, url: prUrl },
@@ -284,6 +296,7 @@ export const analyzePullRequest = async ({ jiraKeys = [], changedFiles = [], prT
     confluenceDecisions,
     suggestedReviewers,
     ...risk,
+    openBlockers: openBlockers.map(({ key, summary, status, url }) => ({ key, summary, status, url })),
     source: 'jira-confluence-rest',
     notes,
     generatedAt: new Date().toISOString(),

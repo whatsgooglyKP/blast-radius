@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import ForgeReconciler, {
   Heading,
-  Inline,
   Link,
   Lozenge,
   SectionMessage,
@@ -60,33 +59,46 @@ const App = () => {
     );
   }
 
-  const { summary, impact, impactError, codeowners, codeownersError } = result;
+  const { summary, impact, impactError, risk, reviewers, authorOnly, connected, reconnect } = result;
   const added = summary.files.reduce((sum, f) => sum + f.linesAdded, 0);
   const removed = summary.files.reduce((sum, f) => sum + f.linesRemoved, 0);
   const linked = impact ? impact.linkedIssues : [];
   const relatedWork = impact ? impact.relatedWork || [] : [];
   const incidents = impact ? impact.relatedIncidents : [];
   const decisions = impact ? impact.confluenceDecisions : [];
-  const jiraReviewers = impact ? impact.suggestedReviewers : [];
-  const owners = codeowners ? codeowners.owners : [];
+  const settingsUrl = summary.url ? `${summary.url.split('/').slice(0, 4).join('/')}/workspace/settings` : null;
 
   return (
     <Stack space="space.200">
-      {impact ? (
-        <SectionMessage
-          appearance={impact.riskLevel === 'high' ? 'error' : impact.riskLevel === 'medium' ? 'warning' : 'success'}
-          title={`Risk: ${impact.riskLevel.toUpperCase()}`}
-        >
-          <Stack space="space.050">
-            {impact.riskReasons.map((reason) => (
-              <Text key={reason}>• {reason}</Text>
-            ))}
-          </Stack>
-        </SectionMessage>
-      ) : (
-        <SectionMessage appearance="information" title="Jira and Confluence context unavailable">
-          <Text>{impactError || 'No Jira key was found, so there is no history to show yet.'} Showing pull request details only.</Text>
-        </SectionMessage>
+      <SectionMessage
+        appearance={risk.level === 'high' ? 'error' : risk.level === 'medium' ? 'warning' : 'success'}
+        title={`Risk: ${risk.level.toUpperCase()}`}
+      >
+        <Stack space="space.050">
+          {risk.reasons.map((reason) => (
+            <Text key={reason}>• {reason}</Text>
+          ))}
+          <Text>Based on {risk.source}.</Text>
+        </Stack>
+      </SectionMessage>
+
+      {!impact && (
+        <Text>
+          {connected ? (
+            <Lozenge appearance="moved">{reconnect ? 'Reconnect Jira' : 'Jira unavailable'}</Lozenge>
+          ) : (
+            <Lozenge appearance="new">Tip</Lozenge>
+          )}{' '}
+          {connected ? impactError : 'Connect Jira for incident and decision context'}
+          {settingsUrl ? (
+            <>
+              {' '}
+              (<Link href={settingsUrl} openNewTab>workspace settings → Forge apps → Blast Radius</Link>).
+            </>
+          ) : (
+            '.'
+          )}
+        </Text>
       )}
 
       <Text>
@@ -139,24 +151,18 @@ const App = () => {
       )}
 
       <Section title="Suggested reviewers">
-        {owners.map((o) => (
-          <Text key={`co-${o.owner}`}>
-            <Strong>{o.owner}</Strong> · code owner of {o.files.length} changed file(s) ({codeowners.path})
-          </Text>
-        ))}
-        {jiraReviewers.map((r) => (
-          <Text key={r.accountId}>
-            <Strong>{r.displayName}</Strong> · {r.reasons.slice(0, 3).join(', ')}
-          </Text>
-        ))}
-        {!owners.length && !jiraReviewers.length && (
-          <Empty>{codeownersError || 'No CODEOWNERS rules or Jira assignees matched this change.'}</Empty>
+        {reviewers.length ? (
+          reviewers.map((r) => (
+            <Text key={r.accountId || r.name}>
+              <Strong>{r.name}</Strong>
+              {r.isAuthor ? ' (author)' : ''} · {r.reason}
+            </Text>
+          ))
+        ) : (
+          <Empty>No CODEOWNERS rules{impact ? ' or Jira history' : ''} matched this change.</Empty>
         )}
+        {authorOnly && <Text>Only the author owns this code. Add a second owner to CODEOWNERS.</Text>}
       </Section>
-
-      <Inline space="space.100">
-        <Text>Sources: Bitbucket, CODEOWNERS{impact ? ', Jira, Confluence' : ''}.</Text>
-      </Inline>
     </Stack>
   );
 };

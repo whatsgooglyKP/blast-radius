@@ -20,9 +20,11 @@ resolver.define('getPullRequestSummary', async ({ context }) => {
   try {
     const report = await buildReport({ workspaceId, repositoryId, pullRequestId });
     console.log(
-      `Panel PR #${pullRequestId}: keys=${report.summary.jiraKeys.join(',') || 'none'} risk=${
-        report.impact ? report.impact.riskLevel : 'n/a'
-      }`
+      `Panel PR #${pullRequestId}: keys=${report.summary.jiraKeys.join(',') || 'none'} risk=${report.risk.level} (${
+        report.risk.source
+      }) connected=${report.connected}${report.connectionSource ? `/${report.connectionSource}` : ''} reviewers=${report.reviewers
+        .map((r) => r.name)
+        .join('|')}`
     );
     return report;
   } catch (error) {

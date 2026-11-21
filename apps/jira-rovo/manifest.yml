@@ -12,14 +12,17 @@ modules:
         same area, and which Confluence docs are relevant, then rate the risk as
         low, medium or high and suggest reviewers.
 
-        This is an early hello-world version. You can record a pull request to
-        review by using the log-pull-request action. If the user hasn't named a
-        pull request, ask for one.
+        You can record a pull request to review by using the log-pull-request
+        action. If the user hasn't named a pull request, ask for one. When the
+        user asks for the weekly risk digest or a summary of risky changes this
+        week, use the run-risk-digest action and share the page link it returns.
       conversationStarters:
         - What is the blast radius of this pull request?
         - Which incidents touched the same area as this PR?
+        - Build this week's risk digest
       actions:
         - log-pull-request
+        - run-risk-digest
   action:
     - key: log-pull-request
       name: Log pull request
@@ -35,23 +38,62 @@ modules:
           required: true
           description: |
             "The pull request title, link or description the user wants analyzed"
+    - key: run-risk-digest
+      name: Build weekly risk digest
+      function: runRiskDigest
+      actionVerb: CREATE
+      description: >
+        Builds or updates the "Blast Radius weekly risk digest" Confluence page
+        from the pull requests analyzed this week and returns its link.
   webtrigger:
     - key: analyze-pull-request
       function: analyzeWebtrigger
       urlFormat: v2
       response:
         type: dynamic
+    - key: run-risk-digest-now
+      function: digestWebtrigger
+      urlFormat: v2
+      response:
+        type: dynamic
+  scheduledTrigger:
+    - key: weekly-risk-digest
+      function: weeklyDigest
+      interval: week
+  jira:adminPage:
+    - key: blast-radius-admin
+      title: Blast Radius
+      resource: admin
+      render: native
+      resolver:
+        function: adminResolver
   function:
     - key: logPullRequest
       handler: index.logPullRequest
+    - key: runRiskDigest
+      handler: index.runRiskDigest
     - key: analyzeWebtrigger
       handler: index.analyzeWebtrigger
+    - key: digestWebtrigger
+      handler: index.digestWebtrigger
+    - key: weeklyDigest
+      handler: index.weeklyDigest
+      timeoutSeconds: 120
+    - key: adminResolver
+      handler: index.adminHandler
+resources:
+  - key: admin
+    path: src/frontend/admin.jsx
 permissions:
   scopes:
     - read:jira-work
     - read:jira-user
     - search:confluence
     - read:confluence-content.summary
+    - read:space:confluence
+    - read:page:confluence
+    - write:page:confluence
+    - storage:app
 app:
   runtime:
     name: nodejs24.x

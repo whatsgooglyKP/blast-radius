@@ -90,6 +90,9 @@ export const loadPullRequestContext = async ({ workspaceId, repositoryId, pullRe
     title: pr.title,
     state: pr.state,
     author: pr.author ? pr.author.display_name : 'unknown',
+    authorUser: pr.author
+      ? { account_id: pr.author.account_id, display_name: pr.author.display_name, nickname: pr.author.nickname }
+      : null,
     sourceBranch,
     destinationBranch,
     commits,
