@@ -1,6 +1,7 @@
 import { runDigest } from './lib/digest';
 
-export { analyzeWebtrigger, digestWebtrigger } from './webtrigger';
+export { analyzeWebtrigger, digestWebtrigger, goalDetailsWebtrigger } from './webtrigger';
+export { draftGoalUpdateAction } from './goalAction';
 export { weeklyDigest } from './scheduled';
 export { adminHandler } from './resolvers/admin';
 

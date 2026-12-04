@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import ForgeReconciler, {
+  CodeBlock,
   Heading,
   Link,
   Lozenge,
@@ -12,6 +13,7 @@ import ForgeReconciler, {
   Text,
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
+import { goalStatusAppearance, goalVia } from '../lib/goalsView';
 
 const RISK_APPEARANCE = { high: 'removed', medium: 'moved', low: 'success' };
 
@@ -36,7 +38,8 @@ const IssueLine = ({ issue, extra }) => (
 
 /**
  * Blast Radius overview panel: linked Jira work, related past incidents,
- * Confluence decisions, suggested reviewers, and a risk level with reasons.
+ * Confluence decisions, the Atlassian goals the work moves (with a drafted
+ * goal update), suggested reviewers, and a risk level with reasons.
  */
 const App = () => {
   const [result, setResult] = useState(null);
@@ -66,6 +69,7 @@ const App = () => {
   const relatedWork = impact ? impact.relatedWork || [] : [];
   const incidents = impact ? impact.relatedIncidents : [];
   const decisions = impact ? impact.confluenceDecisions : [];
+  const goals = impact ? impact.goals || [] : [];
   const settingsUrl = summary.url ? `${summary.url.split('/').slice(0, 4).join('/')}/workspace/settings` : null;
 
   return (
@@ -146,6 +150,42 @@ const App = () => {
             ))
           ) : (
             <Empty>No related Confluence pages found.</Empty>
+          )}
+        </Section>
+      )}
+
+      {impact && (
+        <Section title="Goals this PR moves">
+          {goals.length ? (
+            goals.map((goal) => (
+              <Stack key={goal.uuid} space="space.050">
+                <Text>
+                  {goal.url ? (
+                    <Link href={goal.url} openNewTab>
+                      {goal.name}
+                    </Link>
+                  ) : (
+                    goal.name
+                  )}{' '}
+                  {goal.status ? <Lozenge appearance={goalStatusAppearance(goal.status)}>{goal.status}</Lozenge> : null}
+                  {goal.targetDate ? ` · target ${goal.targetDate}` : ''} · via {goalVia(goal)}
+                </Text>
+                {goal.draftUpdate && (
+                  <Stack space="space.050">
+                    <Text>
+                      <Strong>Draft goal update</Strong> (from {goal.draftUpdate.prs} linked PR
+                      {goal.draftUpdate.prs === 1 ? '' : 's'}; copy it into the goal's Write update box, nothing is posted
+                      for you)
+                    </Text>
+                    <CodeBlock language="text" text={goal.draftUpdate.text} shouldWrapLongLines />
+                  </Stack>
+                )}
+              </Stack>
+            ))
+          ) : (
+            <Empty>
+              No Atlassian goal is linked to this work. Add one in the Goals field on the Jira work item or its epic.
+            </Empty>
           )}
         </Section>
       )}

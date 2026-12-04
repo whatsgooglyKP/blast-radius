@@ -6,10 +6,11 @@ Forge app `blast-radius-pr` (app id `e4e6dcf9-385f-45ec-a193-5c1785e1f2ac`), cre
 
 ## Modules
 - `bitbucket:repoPullRequestOverviewPanel` (`blast-radius-panel`): UI Kit panel on the PR overview tab.
-  Shows title, source → destination branch, Jira keys parsed from title/branch/description/commits,
-  and diffstat totals.
+  Shows the risk banner, branch and diffstat, linked Jira work, past incidents, Confluence decisions,
+  **Goals this PR moves** (goal name, status, target date, link, and a copy-ready draft goal update),
+  and suggested reviewers.
 - `bitbucket:mergeCheck` (`blast-radius-check`): informational check on `on-code-pushed` and `on-merge`.
-  Always passes; its message lists the detected Jira keys.
+  Always passes; its message gives the risk level, incident and decision counts, and the goal(s) the PR moves.
 
 Both read the PR through `api.asApp().requestBitbucket` (`src/lib/prContext.js`).
 Scopes: `read:pullrequest:bitbucket`, `read:repository:bitbucket`.
@@ -26,8 +27,8 @@ forge install -p Bitbucket -s https://bitbucket.org/blast-radius-kp/ -e developm
 forge logs -e development
 ```
 
-## Next
-Call the Context app webtrigger, post a PR comment on create/update, and show incidents, decisions, and reviewers.
+## Tests
+`npm test` (node --test) covers the goal formatting used by the panel and merge check.
 
 ## Connecting to the Context app
 

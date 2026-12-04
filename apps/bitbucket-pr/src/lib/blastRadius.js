@@ -5,9 +5,12 @@
  *   3. Jira/Confluence impact from the Context app, when a workspace admin has
  *      linked it (see connection.js); otherwise the panel shows a hint
  *   4. Merged reviewers (CODEOWNERS + Jira history), author excluded, max 3
+ *   5. Atlassian goals the linked Jira work moves, with a drafted goal update
+ *      (both computed by the Context app; see apps/jira-rovo/src/lib/goals.js)
  * Each part fails independently so the panel always shows what it has.
  */
 import { fetch } from '@forge/api';
+import { goalsForMergeCheck } from './goalsView';
 import { loadPullRequestContext } from './prContext';
 import { loadCodeowners } from './codeowners';
 import { getConnection } from './connection';
@@ -85,6 +88,7 @@ export const buildReport = async ({ workspaceId, repositoryId, pullRequestId, wi
         prTitle: summary.title,
         prUrl: summary.url,
         prRisk: { score: report.localRisk.score, reasons: report.localRisk.reasons },
+        pr: { id: summary.id, state: summary.state, approvedBy: summary.approvedBy },
       });
       report.risk = {
         level: report.impact.riskLevel,
@@ -128,5 +132,7 @@ export const summarizeForMergeCheck = (report) => {
   const decisions = (impact.confluenceDecisions || []).length;
   return `Blast Radius: ${level} risk. ${incidents} past incident(s), ${decisions} decision doc(s) for ${
     summary.jiraKeys.join(', ') || 'this change'
-  }. ${reason}`.trim();
+  }. ${goalsForMergeCheck(impact.goals)} ${reason}`
+    .replace(/\s+/g, ' ')
+    .trim();
 };

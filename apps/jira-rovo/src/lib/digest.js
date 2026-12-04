@@ -4,6 +4,7 @@
  * (DIGEST_SPACE_KEY variable, default PAY).
  */
 import api, { route } from '@forge/api';
+import { summarizeGoals } from './goals';
 import { listAnalyses, pruneOld } from './store';
 
 export const DIGEST_TITLE = 'Blast Radius weekly risk digest';
@@ -93,6 +94,14 @@ export const renderDigest = (records, { now = new Date(), days = 7 } = {}) => {
     html += '<p>No pull requests were analyzed this week.</p>';
   }
 
+  const goals = summarizeGoals(week);
+  html += '<h2>Goals moved this week</h2>';
+  html += goals.size
+    ? `<ul>${[...goals.values()]
+        .map((g) => `<li>${esc(g.name)}: ${g.prs} PR${g.prs > 1 ? 's' : ''} (${g.merged} merged)</li>`)
+        .join('')}</ul><p>Ask the Blast Radius agent to "draft a goal update" for copy-ready text.</p>`
+    : '<p>No analyzed pull requests are linked to an Atlassian goal.</p>';
+
   html += '<h2>Incidents linked</h2>';
   html += incidents.size
     ? `<ul>${[...incidents.values()]
@@ -105,7 +114,7 @@ export const renderDigest = (records, { now = new Date(), days = 7 } = {}) => {
         .map((d) => `<li>${link(d.url, d.title)} (${d.prs} PR${d.prs > 1 ? 's' : ''})</li>`)
         .join('')}</ul>`
     : '<p>None.</p>';
-  return { html, stats: { prs: week.length, ...counts, incidents: incidents.size, decisions: decisions.size } };
+  return { html, stats: { prs: week.length, ...counts, incidents: incidents.size, decisions: decisions.size, goals: goals.size } };
 };
 
 const confluence = async (path, options = {}) => {

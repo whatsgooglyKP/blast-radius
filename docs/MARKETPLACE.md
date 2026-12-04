@@ -104,14 +104,15 @@ and the right reviewers, pulled from your team's own history.
 - `read:jira-user`: assignee names for suggested reviewers.
 - `search:confluence`, `read:confluence-content.summary`: CQL search for decision pages that mention the work items or files.
 - `read:space:confluence`, `read:page:confluence`, `write:page:confluence`: find the digest space and create/update the weekly digest page.
-- `storage:app`: store the per-install connection secret (secret storage) and recent analysis summaries for the digest.
-- Egress: none. Inbound webtriggers `analyze-pull-request` and `run-risk-digest-now`, both requiring the shared secret header.
+- `storage:app`: store the per-install connection secret (secret storage), recent analysis summaries for the digest, and the goal directory (goal names, status, and target dates).
+- `read:graph:issue:jira`, `read:graph:goal:atlassian` (Teamwork Graph, Preview): only for **Sync goal details** on the Jira admin page, which runs as the signed-in admin to read the names of goals linked to Jira work items. Installing apps with Teamwork Graph scopes needs an organization admin.
+- Egress: none. Inbound webtriggers `analyze-pull-request`, `run-risk-digest-now`, and `sync-goal-details`, all requiring the shared secret header.
 
 **PR app `blast-radius-pr` (Bitbucket):**
 - `read:pullrequest:bitbucket`, `read:repository:bitbucket`: PR metadata, commits, diffstat, CODEOWNERS at the source commit.
 - `read:workspace:bitbucket`: workspace members, to match CODEOWNERS handles to people and drop the PR author.
 - `storage:app`: the saved Jira connection (secret storage).
-- Egress: `*.webtrigger.atlassian.app` (Atlassian-hosted Forge webtriggers of the Context app only). Sends Jira keys, changed file paths, PR title/URL, and the PR-only risk score/reasons. The address is checked against that domain before saving.
+- Egress: `*.webtrigger.atlassian.app` (Atlassian-hosted Forge webtriggers of the Context app only). Sends Jira keys, changed file paths, PR title/URL/number/state, the display names of approvers, and the PR-only risk score/reasons. The address is checked against that domain before saving.
 
 ## 6. Privacy & Security tab answers (draft)
 

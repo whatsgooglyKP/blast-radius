@@ -12,7 +12,11 @@ export const RETENTION_DAYS = 60;
 const keyFor = (prUrl, prTitle) =>
   `${PREFIX}${crypto.createHash('sha256').update(prUrl || prTitle || 'unknown').digest('hex').slice(0, 32)}`;
 
-export const saveAnalysis = async (result) => {
+/**
+ * pr: optional Bitbucket facts sent by the PR app ({ id, state, approvedBy })
+ * used to draft goal updates ("TD-2 merged ... reviewed by Kevin").
+ */
+export const saveAnalysis = async (result, pr = {}) => {
   const record = {
     prUrl: result.pullRequest.url,
     prTitle: result.pullRequest.title,
@@ -23,6 +27,13 @@ export const saveAnalysis = async (result) => {
     jiraKeys: result.linkedIssues.map((i) => i.key),
     incidents: result.relatedIncidents.map(({ key, summary, url }) => ({ key, summary, url })),
     decisions: result.confluenceDecisions.map(({ id, title, url }) => ({ id, title, url })),
+    prId: pr.id || undefined,
+    prState: pr.state ? String(pr.state).toUpperCase().slice(0, 20) : 'OPEN',
+    approvedBy: Array.isArray(pr.approvedBy) ? pr.approvedBy.slice(0, 5).map((n) => String(n).slice(0, 80)) : [],
+    workSummary: result.linkedIssues[0] ? result.linkedIssues[0].summary : undefined,
+    openBlockers: (result.openBlockers || []).map(({ key, summary }) => ({ key, summary })),
+    goals: (result.goals || []).map(({ id, uuid, name }) => ({ id, uuid, name })),
+    goalSources: (result.goalSources || []).slice(0, 10),
   };
   await kvs.set(keyFor(record.prUrl, record.prTitle), record);
   return record;

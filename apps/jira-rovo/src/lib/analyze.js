@@ -9,17 +9,22 @@
  *   - suggested reviewers (assignees of related issues)
  *   - a low / medium / high risk level with one-sentence reasons
  *
+ *   - Atlassian goals the work moves (Jira "Goals" field on the issues and
+ *     their parents; names/status from the goal directory, see goalStore.js)
+ *
  * Teamwork Graph note: there is no generally available Forge API for querying
  * Teamwork Graph from a webtrigger yet, so this uses the Jira and Confluence
  * REST APIs (asApp) as the fallback. The output shape is the same either way.
  */
 import api, { route } from '@forge/api';
+import { collectGoalLinks, withGoalDetails } from './goals';
+import { getGoalDetails, getGoalsFieldId, readGoalsForKeys } from './goalStore';
 
 const MAX_KEYS = 10;
 const MAX_FILES = 50;
 const INCIDENT_TYPES = new Set(['bug', 'incident', 'problem']);
 const SENSITIVE_PATH = /(payment|charge|billing|checkout|card|auth|login|secur|crypto|token|invoice|refund)/i;
-const ISSUE_FIELDS = ['summary', 'status', 'issuetype', 'assignee', 'issuelinks', 'components', 'resolutiondate'];
+const ISSUE_FIELDS = ['summary', 'status', 'issuetype', 'assignee', 'issuelinks', 'components', 'resolutiondate', 'parent'];
 
 let cachedBaseUrl;
 const siteBaseUrl = async () => {
@@ -286,6 +291,48 @@ export const analyzePullRequest = async ({ jiraKeys = [], changedFiles = [], prT
   // 5. Risk.
   const risk = scoreRisk({ changedFiles: files, incidents: relatedIncidents, openBlockers, decisions: confluenceDecisions, prRisk });
 
+  // 6. Goals this PR moves: the Goals field on each linked issue and on its
+  //    parent (usually the epic), read with Jira REST as the app.
+  let goals = [];
+  const goalSources = []; // [{ issueId, key, goalIds }] used by the Teamwork Graph sync
+  try {
+    const fieldId = await getGoalsFieldId();
+    if (fieldId && rawIssues.length) {
+      const parentOf = new Map();
+      for (const issue of rawIssues) {
+        const p = issue.fields.parent;
+        if (p && p.key) parentOf.set(issue.key, p);
+      }
+      const lookup = [...new Set([...rawIssues.map((i) => i.key), ...[...parentOf.values()].map((p) => p.key)])];
+      const goalMap = await readGoalsForKeys(lookup, fieldId);
+      const ids = new Map([...rawIssues.map((i) => [i.key, i.id]), ...[...parentOf.values()].map((p) => [p.key, p.id])]);
+      for (const [key, goalIds] of goalMap) if (goalIds.length) goalSources.push({ key, issueId: ids.get(key), goalIds });
+      const links = collectGoalLinks(
+        rawIssues.map((i) => {
+          const p = parentOf.get(i.key);
+          return {
+            key: i.key,
+            summary: i.fields.summary,
+            goals: goalMap.get(i.key) || [],
+            parent: p
+              ? {
+                  key: p.key,
+                  summary: p.fields && p.fields.summary,
+                  type: p.fields && p.fields.issuetype ? p.fields.issuetype.name : '',
+                  goals: goalMap.get(p.key) || [],
+                }
+              : null,
+          };
+        })
+      );
+      goals = withGoalDetails(links, await getGoalDetails(links.map((g) => g.uuid)), base);
+    } else if (!fieldId) {
+      notes.push('Goals field not found in Jira; goal tracking is off for this site.');
+    }
+  } catch (e) {
+    notes.push(`Goal lookup failed: ${e.message}`);
+  }
+
   return {
     pullRequest: { title: prTitle, url: prUrl },
     linkedIssues,
@@ -297,6 +344,8 @@ export const analyzePullRequest = async ({ jiraKeys = [], changedFiles = [], prT
     suggestedReviewers,
     ...risk,
     openBlockers: openBlockers.map(({ key, summary, status, url }) => ({ key, summary, status, url })),
+    goals,
+    goalSources,
     source: 'jira-confluence-rest',
     notes,
     generatedAt: new Date().toISOString(),

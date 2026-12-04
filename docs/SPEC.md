@@ -14,9 +14,10 @@ Product and technical spec for Kevin's Codegeist 2026 entry: a two-app Forge pro
 
 - [Problem and user](#problem-and-user)
 - [What the docs change about the design](#what-the-docs-change-about-the-design)
-- [Demo storyline](#demo-storyline)
+- [Demo storyline](#demo-storyline) (current shot list: [DEMO_VIDEO_PLAN.md](DEMO_VIDEO_PLAN.md))
 - [Feature scope](#feature-scope)
 - [Architecture](#architecture)
+- [Goal tracking](#goal-tracking-added-12042026)
 - [Bonus-prize mapping](#bonus-prize-mapping)
 - [Risks and fallbacks](#risks-and-fallbacks)
 - [Five-week plan](#five-week-plan)
@@ -222,6 +223,25 @@ permissions:
 # Workspace admin must enable Custom merge checks after install.
 # Required checks need Bitbucket Premium; default the check to informational.
 ```
+
+## Goal tracking (added 12/04/2026)
+
+**Why:** Teams link Jira epics to Atlassian goals, but nobody connects a pull request to the goal it moves. Goal owners write their weekly "Write update" by hand. Blast Radius already maps a PR to its Jira work, so it now also shows the goal and drafts the update.
+
+**Flow:** PR → Jira key (title, branch, commits) → the work item's **Goals** field, or its parent epic's → goal ARI(s) → goal directory (name, status, target date, URL) → panel section, merge-check line, Rovo action, and a digest section.
+
+| Piece | Where | Mechanism |
+| --- | --- | --- |
+| Goal links | `apps/jira-rovo/src/lib/analyze.js` step 6, `goalStore.js` | Jira REST `GET /rest/api/3/field` finds the field whose schema is `com.atlassian.jira.plugin.system.customfieldtypes:goals`. JQL search reads it for the linked issues and their parents. Runs as the app, so it works from the webtrigger. |
+| Goal details | `goalStore.js` (`goal:<uuid>` in KVS) | (1) The admin page's **Sync goal details** button runs the Teamwork Graph curated query `jiraWorkItemGoals` as the admin (Preview; `read:graph:issue:jira`, `read:graph:goal:atlassian`). (2) The `sync-goal-details` webtrigger, protected by the shared secret, imports details read with the Goals GraphQL API outside Forge (`scripts/import-goal-details.sh`). |
+| Draft update | `goals.js` `draftGoalUpdate` | Built from the stored analyses linked to the goal in the last 14 days. Lists what shipped, what's in review (risk, approvals, blockers), risks to watch, and a suggested status. Text only; never posted. |
+| Surfaces | PR panel, merge check, Rovo action `draft-goal-update`, weekly digest "Goals moved this week" | |
+
+**Limits, stated plainly:**
+- Forge can't request `read:goal:goals`, so it can't call the Goals GraphQL API (`goals_byId`). `forge lint` rejects the scope; see ECO-1420 and ATLAS-328. Goal details therefore come from the directory, not live.
+- Teamwork Graph only runs as a user (`asUser`). Webtriggers have no user, so the PR path can't call it live. Installing the Teamwork Graph scopes needs an org admin.
+- The Jira REST Goals field can't be written reliably (community report), so demo links were made with Atlassian's "work item contributes to goal" relationship through the Atlassian MCP connector, which also fills the Jira Goals field.
+- Drafts are suggestions for the goal owner. Blast Radius has no write access to goals.
 
 ## Bonus-prize mapping
 

@@ -16,13 +16,21 @@ modules:
         action. If the user hasn't named a pull request, ask for one. When the
         user asks for the weekly risk digest or a summary of risky changes this
         week, use the run-risk-digest action and share the page link it returns.
+
+        When the user asks for a goal update, a status update for an Atlassian
+        goal, or what engineering shipped toward a goal, use the
+        draft-goal-update action and return the draft exactly as given. Make
+        clear it is a draft for the goal owner to review and post; never claim
+        it was posted.
       conversationStarters:
         - What is the blast radius of this pull request?
         - Which incidents touched the same area as this PR?
         - Build this week's risk digest
+        - Draft a goal update from this week's pull requests
       actions:
         - log-pull-request
         - run-risk-digest
+        - draft-goal-update
   action:
     - key: log-pull-request
       name: Log pull request
@@ -45,6 +53,22 @@ modules:
       description: >
         Builds or updates the "Blast Radius weekly risk digest" Confluence page
         from the pull requests analyzed this week and returns its link.
+    - key: draft-goal-update
+      name: Draft goal update
+      function: draftGoalUpdate
+      actionVerb: GET
+      description: >
+        Drafts the text for an Atlassian goal's "Write update" box from the
+        pull requests Blast Radius analyzed for that goal (merged and open
+        work, risk, reviewers, blockers). Returns a draft only; nothing is
+        posted.
+      inputs:
+        goal:
+          title: Goal
+          type: string
+          required: false
+          description: |
+            "The goal name, key or link. Leave empty if there is only one goal."
   webtrigger:
     - key: analyze-pull-request
       function: analyzeWebtrigger
@@ -53,6 +77,11 @@ modules:
         type: dynamic
     - key: run-risk-digest-now
       function: digestWebtrigger
+      urlFormat: v2
+      response:
+        type: dynamic
+    - key: sync-goal-details
+      function: goalDetailsWebtrigger
       urlFormat: v2
       response:
         type: dynamic
@@ -76,6 +105,10 @@ modules:
       handler: index.analyzeWebtrigger
     - key: digestWebtrigger
       handler: index.digestWebtrigger
+    - key: goalDetailsWebtrigger
+      handler: index.goalDetailsWebtrigger
+    - key: draftGoalUpdate
+      handler: index.draftGoalUpdateAction
     - key: weeklyDigest
       handler: index.weeklyDigest
       timeoutSeconds: 120
@@ -94,6 +127,8 @@ permissions:
     - read:page:confluence
     - write:page:confluence
     - storage:app
+    - read:graph:issue:jira
+    - read:graph:goal:atlassian
 app:
   runtime:
     name: nodejs24.x

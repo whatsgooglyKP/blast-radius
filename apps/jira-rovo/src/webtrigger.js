@@ -1,7 +1,9 @@
 import { analyzePullRequest } from './lib/analyze';
 import { isAuthorized } from './lib/connection';
 import { runDigest } from './lib/digest';
-import { saveAnalysis } from './lib/store';
+import { draftGoalUpdate } from './lib/goals';
+import { saveGoalDetails } from './lib/goalStore';
+import { listAnalyses, saveAnalysis } from './lib/store';
 
 const json = (statusCode, body) => ({
   statusCode,
@@ -21,7 +23,7 @@ const guard = async (request) => {
 };
 
 /**
- * POST { jiraKeys: [], changedFiles: [], prTitle, prUrl, prRisk? }
+ * POST { jiraKeys: [], changedFiles: [], prTitle, prUrl, prRisk?, pr?: { id, state, approvedBy } }
  * Header: x-blast-radius-secret: <shared secret>
  * Called by the Bitbucket PR app; returns the impact summary as JSON and
  * stores it for the weekly digest.
@@ -42,13 +44,31 @@ export const analyzeWebtrigger = async (request) => {
     const result = await analyzePullRequest(payload);
     // Connection tests send no keys or files; don't put them in the digest.
     const isTest = !payload.jiraKeys.length && !payload.changedFiles.length;
+    let saved = null;
     try {
-      if (!isTest) await saveAnalysis(result);
+      if (!isTest) saved = await saveAnalysis(result, payload.pr || {});
     } catch (e) {
       console.warn('Could not store analysis for digest:', e.message);
     }
+    // Draft a goal update for each goal this PR moves, from every stored PR
+    // linked to that goal (this one included). Drafts only; never posted.
+    if (result.goals.length) {
+      let records = [];
+      try {
+        records = (await listAnalyses()).map((e) => e.value);
+      } catch (e) {
+        console.warn('Could not list analyses for goal drafts:', e.message);
+      }
+      if (saved && !records.some((r) => r.prUrl === saved.prUrl)) records.push(saved);
+      for (const goal of result.goals) {
+        goal.draftUpdate = draftGoalUpdate(goal, records);
+      }
+    }
+    delete result.goalSources;
     console.log(
-      `Analyzed ${payload.prUrl || payload.prTitle || 'PR'}: risk=${result.riskLevel} incidents=${result.relatedIncidents.length} decisions=${result.confluenceDecisions.length}`
+      `Analyzed ${payload.prUrl || payload.prTitle || 'PR'}: risk=${result.riskLevel} incidents=${result.relatedIncidents.length} decisions=${result.confluenceDecisions.length} goals=${result.goals
+        .map((g) => g.key || g.uuid)
+        .join(',') || 'none'}`
     );
     return json(200, result);
   } catch (e) {
@@ -66,5 +86,31 @@ export const digestWebtrigger = async (request) => {
   } catch (e) {
     console.error('Digest failed:', e.message);
     return json(500, { error: e.message });
+  }
+};
+
+/**
+ * POST (same secret header) { goals: [{ id, key?, name, status?, targetDate?, url? }] }
+ * Imports goal details into the goal directory. Meant for teams that read
+ * their goals with the Goals GraphQL API (API token + read:goal:goals) outside
+ * Forge, because Forge apps can't request that scope yet.
+ */
+export const goalDetailsWebtrigger = async (request) => {
+  const denied = await guard(request);
+  if (denied) return denied;
+  let payload;
+  try {
+    payload = JSON.parse(request.body || '{}');
+  } catch (e) {
+    return json(400, { error: 'Body must be JSON.' });
+  }
+  if (!Array.isArray(payload.goals)) return json(400, { error: 'goals must be an array.' });
+  try {
+    const result = await saveGoalDetails(payload.goals, 'import');
+    console.log(`Goal details imported: saved=${result.saved} skipped=${result.skipped.length}`);
+    return json(200, result);
+  } catch (e) {
+    console.error('Goal import failed:', e.message);
+    return json(500, { error: 'Goal import failed.' });
   }
 };

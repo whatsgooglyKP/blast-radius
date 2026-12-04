@@ -93,6 +93,8 @@ export const loadPullRequestContext = async ({ workspaceId, repositoryId, pullRe
     authorUser: pr.author
       ? { account_id: pr.author.account_id, display_name: pr.author.display_name, nickname: pr.author.nickname }
       : null,
+    // Who approved, for goal update drafts ("reviewed by Kevin").
+    approvedBy: (pr.participants || []).filter((p) => p.approved && p.user).map((p) => p.user.display_name),
     sourceBranch,
     destinationBranch,
     commits,

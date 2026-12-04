@@ -5,6 +5,7 @@ import ForgeReconciler, {
   Heading,
   Inline,
   Link,
+  Lozenge,
   SectionMessage,
   Spinner,
   Stack,
@@ -20,12 +21,30 @@ const App = () => {
   const [conn, setConn] = useState(null);
   const [digest, setDigest] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [goals, setGoals] = useState(null);
+  const [goalSync, setGoalSync] = useState(null);
+  const [syncing, setSyncing] = useState(false);
 
   const load = (rotate) => {
     setConn(null);
     invoke('getConnectionCode', { rotate }).then(setConn).catch((e) => setConn({ error: e.message }));
   };
   useEffect(() => load(false), []);
+  useEffect(() => {
+    invoke('listGoals').then(setGoals).catch((e) => setGoals({ error: e.message }));
+  }, []);
+
+  // Teamwork Graph runs as you (the admin), so goal names only come from goals you can see.
+  const syncGoals = () => {
+    setSyncing(true);
+    invoke('syncGoals')
+      .then((r) => {
+        setGoalSync(r);
+        if (r.goals) setGoals({ goals: r.goals });
+      })
+      .catch((e) => setGoalSync({ error: e.message }))
+      .finally(() => setSyncing(false));
+  };
 
   const runDigest = () => {
     setBusy(true);
@@ -74,6 +93,46 @@ const App = () => {
         ) : (
           <Text>
             Updated <Link href={digest.url} openNewTab>the digest page</Link>: {digest.stats.prs} PR(s), {digest.stats.high} high risk.
+          </Text>
+        ))}
+      <Heading size="medium">Goals</Heading>
+      <Text>
+        Pull requests show the Atlassian goals their Jira work (or its epic) is linked to with the Goals field. Sync goal
+        details to show goal names, status, and target dates on the pull request panel.
+      </Text>
+      {goals && !goals.error && goals.goals && goals.goals.length ? (
+        <Stack space="space.050">
+          {goals.goals.map((g) => (
+            <Text key={g.uuid}>
+              {g.url ? (
+                <Link href={g.url} openNewTab>
+                  {g.name}
+                </Link>
+              ) : (
+                g.name
+              )}{' '}
+              {g.status ? <Lozenge>{g.status}</Lozenge> : null}
+              {g.targetDate ? ` · target ${g.targetDate}` : ''} · from {g.source}
+            </Text>
+          ))}
+        </Stack>
+      ) : (
+        <Text>{goals && goals.error ? goals.error : 'No goal details synced yet.'}</Text>
+      )}
+      <Inline>
+        <Button onClick={syncGoals} isDisabled={syncing}>
+          {syncing ? 'Syncing…' : 'Sync goal details'}
+        </Button>
+      </Inline>
+      {goalSync &&
+        (goalSync.error ? (
+          <SectionMessage appearance="error">
+            <Text>{goalSync.error}</Text>
+          </SectionMessage>
+        ) : (
+          <Text>
+            Synced {goalSync.saved} goal(s) from Teamwork Graph
+            {goalSync.errors && goalSync.errors.length ? `. Notes: ${goalSync.errors.join(' ')}` : '.'}
           </Text>
         ))}
     </Stack>
