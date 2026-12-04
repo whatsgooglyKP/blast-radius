@@ -1,0 +1,53 @@
+modules:
+  bitbucket:repoPullRequestOverviewPanel:
+    - key: blast-radius-panel
+      title: Blast Radius
+      resource: main
+      render: native
+      resolver:
+        function: resolver
+  bitbucket:mergeCheck:
+    - key: blast-radius-check
+      function: merge-check-fn
+      name: Blast Radius review
+      description: Informational check that reports the risk level, past incidents,
+        and Confluence decisions related to this pull request. Never blocks a
+        merge.
+      triggers:
+        - on-code-pushed
+        - on-merge
+  bitbucket:workspaceSettingsMenuPage:
+    - key: blast-radius-settings
+      title: Blast Radius
+      resource: settings
+      render: native
+      resolver:
+        function: settings-resolver
+  function:
+    - key: resolver
+      handler: index.handler
+    - key: settings-resolver
+      handler: index.settingsHandler
+    - key: merge-check-fn
+      handler: index.mergeCheck
+resources:
+  - key: main
+    path: src/frontend/index.jsx
+  - key: settings
+    path: src/frontend/settings.jsx
+permissions:
+  scopes:
+    - read:pullrequest:bitbucket
+    - read:repository:bitbucket
+    - read:workspace:bitbucket
+    - storage:app
+  external:
+    fetch:
+      backend:
+        - address: '*.webtrigger.atlassian.app'
+app:
+  runtime:
+    name: nodejs24.x
+    memoryMB: 256
+    architecture: arm64
+  id: ari:cloud:ecosystem::app/e4e6dcf9-385f-45ec-a193-5c1785e1f2ac
