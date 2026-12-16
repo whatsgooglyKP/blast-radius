@@ -1,0 +1,130 @@
+# Blast Radius: Devpost submission draft
+
+Draft for [Codegeist 2026](https://codegeist2026.devpost.com/). Category: **Apps for Software Teams**.
+Deadline: Tue Dec 22, 2026, 12:00 PM PT (3:00 PM ET). Items in `[brackets]` need Kevin's input.
+
+---
+
+## Project name
+
+Blast Radius
+
+## Tagline (elevator pitch)
+
+See a pull request's real blast radius (risk, past incidents, decisions, reviewers, and the company goal it moves) before you merge.
+
+## Installation links
+
+- Blast Radius, Context app for Jira + Confluence (App ID `c9f33e49-92bf-4dcb-a7b2-ef45dafe7591`): `[INSTALL LINK 1]`
+- Blast Radius PR, PR app for Bitbucket (App ID `e4e6dcf9-385f-45ec-a193-5c1785e1f2ac`): `[INSTALL LINK 2]`
+
+## App IDs
+
+| App | App ID |
+| --- | --- |
+| Blast Radius (Jira, Confluence, Rovo) | `c9f33e49-92bf-4dcb-a7b2-ef45dafe7591` |
+| Blast Radius PR (Bitbucket) | `e4e6dcf9-385f-45ec-a193-5c1785e1f2ac` |
+
+## Testing instructions
+
+Paste or link [docs/TESTING.md](TESTING.md). It covers both installation links, installing on Jira, Confluence and a Bitbucket workspace, sample data (with the demo service in `demo-seed/`), connecting the apps with one pasted code, and the expected result for each feature.
+
+## Video demo link
+
+`[YouTube link, public, under 5 minutes]`
+
+---
+
+## Inspiration
+
+A pull request diff shows *what* changed, but not *what it touches*. The reviewer can't see from the diff that the same payments code caused two incidents last quarter, that a Confluence decision says never to store raw card numbers, that a PCI review still blocks the story, or which company goal the work is meant to move. That context is spread across Bitbucket, Jira, Confluence and Atlassian Goals, and reviewers have to go looking for it. We wanted the pull request itself to show its blast radius.
+
+## What it does
+
+Blast Radius adds an impact summary to every Bitbucket pull request:
+
+- **Risk level with reasons.** A LOW / MEDIUM / HIGH rating with plain-language reasons: sensitive areas (payments, auth, migrations, config), diff size, changed source files without a matching test change, past incidents in the same area, and unfinished work that blocks the linked Jira work.
+- **Linked Jira work.** Jira keys are read from the PR title, branch, description and commits, then shown with status, plus related work items and how they relate (for example "is blocked by").
+- **Related past incidents.** Resolved bugs linked to the work, or found by searching Jira for the changed file names and folders.
+- **Decisions to read.** Confluence pages linked from the Jira work or found by Confluence search.
+- **Suggested reviewers.** Up to three people merged from CODEOWNERS and Jira history (who fixed related incidents, who was assigned related work), excluding the author, each with a reason.
+- **Goals this PR moves.** Follows the PR to its Jira work item and its parent epic, reads the **Goals** field, and shows the Atlassian goal's name, status, target date and link. It also drafts a goal update (Shipped / In review / Risks to watch, plus a suggested status) for the goal owner to copy. **It never posts goal updates or changes goal status.**
+- **Merge check.** An informational "Blast Radius review" custom merge check that reports the same risk, incident, decision and goal summary on every push and on merge. It never blocks a merge.
+- **Weekly risk digest.** A Confluence page, "Blast Radius weekly risk digest", rebuilt every week (or on demand) from the pull requests analyzed that week, including a "Goals moved this week" section.
+- **Rovo agent.** A "Blast Radius" Rovo agent that can build the weekly digest and draft a goal update on request.
+- **Zero-setup start.** Right after install, before Jira is connected, the PR panel and merge check already rate risk from the pull request itself and suggest CODEOWNERS reviewers.
+
+## How we built it
+
+Two Forge apps, because a Forge manifest can't combine Bitbucket workspace scopes with Jira/Confluence site scopes:
+
+- **Context app (`blast-radius`, Jira + Confluence)**, Forge modules:
+  - `webtrigger` ×3: `analyze-pull-request` (called by the PR app, protected by a shared-secret header), `run-risk-digest-now`, and `sync-goal-details`.
+  - `jira:adminPage`: the Blast Radius admin page (UI Kit) with the connection code, **Build digest now**, and **Sync goal details**.
+  - `scheduledTrigger` (weekly): builds the digest page.
+  - `rovo:agent` "Blast Radius" with three `action` modules: `log-pull-request`, `run-risk-digest`, `draft-goal-update`.
+  - Reads Jira REST (issues, links, JQL search, the Goals field found by its schema type) and Confluence REST/CQL as the app. Writes the digest with the Confluence page API.
+- **PR app (`blast-radius-pr`, Bitbucket)**, Forge modules:
+  - `bitbucket:repoPullRequestOverviewPanel`: the Blast Radius panel (UI Kit).
+  - `bitbucket:mergeCheck` "Blast Radius review" on `on-code-pushed` and `on-merge`.
+  - `bitbucket:workspaceSettingsMenuPage`: where an admin pastes the connection code.
+  - Reads the pull request, commits, diffstat and CODEOWNERS through the Bitbucket REST API as the app, and calls the Context app's webtrigger (egress limited to `*.webtrigger.atlassian.app`).
+- **Connecting the apps:** the Jira admin page builds a connection code (`br1.…`) from the Context app's webtrigger URL and a random per-installation secret kept in Forge secret storage. A Bitbucket workspace admin pastes it once; the PR app validates it, tests it, and stores it in Forge secret storage.
+- **Teamwork Graph:** the admin **Sync goal details** button runs the curated query `jiraWorkItemGoals` as the signed-in admin (`api.asUser().requestTeamworkGraph`) to fill in goal names, status and target dates.
+- **Storage:** Forge KVS keeps the latest analysis per pull request (for the digest, pruned after 60 days) and the goal directory.
+- **Tests:** unit tests with `node --test` (11 in the Context app, 3 in the PR app) for goal linking, status labels, draft updates, digest goal summary, and goal formatting for the panel and merge check.
+
+## Challenges we ran into
+
+- **Two apps, one product.** Keeping the Bitbucket and Jira sides in sync across a webtrigger, with separate Forge storage per installation.
+- **Goal details.** Forge rejects the Goals scope `read:goal:goals` (`forge lint`; ECO-1420, ATLAS-328), and Jira REST only returns goal IDs. Teamwork Graph needs a signed-in user, so it can't run inside the webtrigger that serves pull requests. We added a goal directory filled by the admin's Teamwork Graph sync or an authenticated import, and show "Linked goal (details not synced yet)" until then.
+- **Setup without secrets in config.** Early versions needed developer environment variables to connect the apps. We replaced that with the one-paste connection code.
+- **Useful before setup.** The PR app scores risk from the pull request alone, so it's useful even if Jira is never connected.
+
+## Accomplishments that we're proud of
+
+- An end-to-end path from a Bitbucket pull request to Jira work, past incidents, Confluence decisions, reviewers, and the Atlassian goal behind the work.
+- Risk explanations a reviewer can read in seconds, with each reason tied to a concrete file, incident, or blocker.
+- Goal updates that stay drafts: the app helps the goal owner without ever posting for them.
+- A one-paste connection between two Forge apps, with no environment variables for customers.
+
+## What we learned
+
+- How Forge scopes differ between Bitbucket workspaces and Jira/Confluence sites, and how to design around that with webtriggers.
+- How Jira stores goal links (the Goals custom field and goal ARIs), and the current limits on reading goal details from Forge.
+- How Teamwork Graph curated queries run in user context, and why that matters for background calls.
+- How Bitbucket custom merge checks are enabled and what "informational" means on the Free plan.
+
+## What's next for Blast Radius
+
+- Make the Rovo agent's pull request action run the full impact analysis (today it only records the request).
+- Use Teamwork Graph for more of the per-PR context as Forge support allows, and fill goal details automatically when goal scopes become available to Forge.
+- Let admins choose the Confluence space for the digest in the UI.
+- Post an optional PR summary comment, and explore an MCP tool so editors can ask for a pull request's blast radius.
+
+## How it meets the main technology requirement
+
+Blast Radius is built on **Atlassian Forge** and integrates with **Bitbucket** (pull request panel, merge check, workspace settings page), **Jira** (work items, links, incidents, Goals field, admin page), **Confluence** (decision pages and the weekly digest), **Rovo** (agent and actions), and **Teamwork Graph** (goal details sync).
+
+## Why it fits Apps for Software Teams
+
+Blast Radius is for developers and reviewers. It sits where they already work, the Bitbucket pull request, and gives them the context to ship with confidence: a smarter code review that knows the Jira history, the incidents, the decisions, the right reviewers, and the business goal behind the change.
+
+## Built during the submission period
+
+Blast Radius was built during the Codegeist 2026 submission period (which opened Oct 27, 2026). The repository's first commits are dated Nov 16, 2026, and all app code was written after that. `[Kevin: confirm.]`
+
+## Bonus prizes (optional)
+
+- **Best Agents (Rovo):** the Context app includes a `rovo:agent` with `action` modules. Note that the pull request action is still a placeholder; the digest and goal-update actions work.
+- **Best apps with Teamwork Graph integration:** goal details are synced with the Teamwork Graph curated query `jiraWorkItemGoals`.
+- **Best Marketplace published app:** only if a listing is submitted. Not required.
+- **Best app with Atlassian MCP:** not applicable; there is no `rovo:mcp` module.
+
+## Built with (suggested)
+
+`atlassian-forge`, `forge-ui-kit`, `bitbucket-cloud`, `jira`, `confluence`, `rovo`, `teamwork-graph`, `atlassian-goals`, `javascript`, `node.js`, `react`
+
+## Category
+
+Apps for Software Teams
