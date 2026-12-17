@@ -89,8 +89,15 @@ export const saveGoalDetails = async (rawEntries, source) => {
 // Fields on AtlassianGoal we would like if the schema has them (scalar/enum only).
 const WANTED_GOAL_FIELDS = ['id', 'key', 'name', 'url', 'status', 'state', 'targetDate', 'dueDate'];
 
-const twg = async (query, variables) => {
-  const res = await api.asUser().requestTeamworkGraph(query, variables);
+// Teamwork Graph requires operation names shaped [company]_[operation]
+// (company >= 3 chars, operation >= 4 chars, max length 100). BR_... was rejected.
+export const TWG_OPERATIONS = {
+  goalType: 'blastRadius_goalType',
+  workItemGoals: 'blastRadius_workItemGoals',
+};
+
+const twg = async (query, variables, operationName) => {
+  const res = await api.asUser().requestTeamworkGraph(query, variables, operationName);
   const body = await res.json().catch(() => ({}));
   if (!res.ok || (body.errors && body.errors.length && !body.data)) {
     throw new Error(`Teamwork Graph ${res.status}: ${JSON.stringify(body.errors || body).slice(0, 300)}`);
@@ -101,7 +108,7 @@ const twg = async (query, variables) => {
 /** Which scalar AtlassianGoal fields exist (introspection), falling back to name + url. */
 const goalFieldSelection = async () => {
   try {
-    const body = await twg('query BR_goalType { __type(name: "AtlassianGoal") { fields { name type { kind ofType { kind } } } } }');
+    const body = await twg(`query ${TWG_OPERATIONS.goalType} { __type(name: "AtlassianGoal") { fields { name type { kind ofType { kind } } } } }`, undefined, TWG_OPERATIONS.goalType);
     const fields = (body.data && body.data.__type && body.data.__type.fields) || [];
     const scalar = fields
       .filter((f) => ['SCALAR', 'ENUM'].includes(f.type.kind === 'NON_NULL' ? f.type.ofType && f.type.ofType.kind : f.type.kind))
@@ -122,14 +129,14 @@ const goalFieldSelection = async () => {
  */
 export const syncFromTeamworkGraph = async ({ cloudId, items }) => {
   const selection = await goalFieldSelection();
-  const query = `query BR_workItemGoals($id: ID!) { jiraWorkItemGoals(id: $id, first: 25) { edges { node { __typename ... on AtlassianGoal { ${selection.join(
+  const query = `query ${TWG_OPERATIONS.workItemGoals}($id: ID!) { jiraWorkItemGoals(id: $id, first: 25) { edges { node { __typename ... on AtlassianGoal { ${selection.join(
     ' '
   )} } } } } }`;
   const rows = [];
   const errors = [];
   for (const item of items.slice(0, 25)) {
     try {
-      const body = await twg(query, { id: `ari:cloud:jira:${cloudId}:issue/${item.issueId}` });
+      const body = await twg(query, { id: `ari:cloud:jira:${cloudId}:issue/${item.issueId}` }, TWG_OPERATIONS.workItemGoals);
       const nodes = ((body.data && body.data.jiraWorkItemGoals && body.data.jiraWorkItemGoals.edges) || []).map((e) => e.node);
       // If the type has no id field, match goals by position against the ARIs Jira gave us.
       nodes.forEach((n, i) => {

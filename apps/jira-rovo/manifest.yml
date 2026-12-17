@@ -110,6 +110,7 @@ modules:
     - key: blast-radius-admin
       title: Blast Radius
       resource: admin
+      useAsConfig: true
       render: native
       resolver:
         function: adminResolver
