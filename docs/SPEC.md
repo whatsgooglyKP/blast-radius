@@ -14,7 +14,7 @@ Product and technical spec for Kevin's Codegeist 2026 entry: a two-app Forge pro
 
 - [Problem and user](#problem-and-user)
 - [What the docs change about the design](#what-the-docs-change-about-the-design)
-- [Demo storyline](#demo-storyline) (current shot list: [DEMO_VIDEO_PLAN.md](DEMO_VIDEO_PLAN.md))
+- [Demo storyline](#demo-storyline)
 - [Feature scope](#feature-scope)
 - [Architecture](#architecture)
 - [Goal tracking](#goal-tracking-added-12042026)

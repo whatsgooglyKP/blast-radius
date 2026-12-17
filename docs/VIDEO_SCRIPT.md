@@ -1,6 +1,6 @@
 # Blast Radius: demo video script (narration + on-screen actions)
 
-Target length: **about 3:00**, hard limit 3:30. Based on [DEMO_VIDEO_PLAN.md](DEMO_VIDEO_PLAN.md).
+Target length: **about 3:00**, hard limit 3:30.
 Record on the laptop (Chrome, 1920×1080). Upload to YouTube as **Public**. Don't post the goal update on camera.
 
 > Before recording: production and development installs can both appear on the demo site. Development installs carry a "(DEVELOPMENT)" suffix, show a "development" banner/lozenge in Jira settings and in the PR panel, and write their own digest page titled "… (development)". Record everything on the **production** installs, and make sure the Bitbucket production install is connected with the production Jira code.
