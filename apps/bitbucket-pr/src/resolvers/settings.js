@@ -1,4 +1,5 @@
 import Resolver from '@forge/resolver';
+import { fromSettingsPage } from '../lib/settingsPage';
 import { fetchImpact } from '../lib/blastRadius';
 import {
   appEnvironment,
@@ -17,9 +18,6 @@ import {
  * PR viewers cannot change or remove the connection through the panel.
  */
 const resolver = new Resolver();
-const SETTINGS_MODULE = 'blast-radius-settings';
-
-const fromSettingsPage = (context) => String((context && context.moduleKey) || '').endsWith(SETTINGS_MODULE);
 const denied = { ok: false, error: 'Only available from workspace settings.' };
 
 const testConnection = async (conn) => {
