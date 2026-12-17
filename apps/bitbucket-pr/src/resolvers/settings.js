@@ -1,6 +1,14 @@
 import Resolver from '@forge/resolver';
 import { fetchImpact } from '../lib/blastRadius';
-import { clearConnection, getConnection, parseConnectionCode, saveConnection } from '../lib/connection';
+import {
+  appEnvironment,
+  clearConnection,
+  environmentMismatch,
+  envLabel,
+  getConnection,
+  parseConnectionCode,
+  saveConnection,
+} from '../lib/connection';
 
 /**
  * Resolver for the workspace settings page only. It is a separate function
@@ -21,13 +29,17 @@ const testConnection = async (conn) => {
 
 resolver.define('getConnectionStatus', async ({ context }) => {
   if (!fromSettingsPage(context)) return denied;
+  const env = appEnvironment();
+  const environment = { env, label: envLabel(env) };
   const conn = await getConnection();
-  if (!conn) return { connected: false };
+  if (!conn) return { connected: false, environment };
+  const mismatch = environmentMismatch(conn.env, env);
+  if (mismatch) return { connected: true, ok: false, site: conn.site, source: conn.source, environment, error: mismatch };
   try {
     await testConnection(conn);
-    return { connected: true, ok: true, site: conn.site, source: conn.source };
+    return { connected: true, ok: true, site: conn.site, source: conn.source, environment, codeEnv: conn.env ? envLabel(conn.env) : '' };
   } catch (e) {
-    return { connected: true, ok: false, site: conn.site, source: conn.source, error: e.message };
+    return { connected: true, ok: false, site: conn.site, source: conn.source, environment, error: e.message };
   }
 });
 
@@ -39,13 +51,15 @@ resolver.define('saveConnectionCode', async ({ payload, context }) => {
   } catch (e) {
     return { ok: false, error: e.message };
   }
+  const mismatch = environmentMismatch(conn.env, appEnvironment());
+  if (mismatch) return { ok: false, error: mismatch };
   try {
     await testConnection(conn);
   } catch (e) {
     return { ok: false, error: `Jira did not accept the code: ${e.message}` };
   }
   await saveConnection(conn);
-  console.log(`Workspace connected to Context app on ${conn.site || 'unknown site'}`);
+  console.log(`Workspace connected to Context app on ${conn.site || 'unknown site'} (${envLabel(conn.env)})`);
   return { ok: true, site: conn.site };
 });
 

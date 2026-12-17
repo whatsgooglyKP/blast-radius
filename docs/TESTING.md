@@ -23,9 +23,10 @@ You need to be a **site admin** of the Jira/Confluence site and a **workspace ad
 3. Open the same link again and install it in **Confluence** on the same site. The weekly digest writes a Confluence page, so the Confluence install is needed for that part.
 
 **Check:** in Jira, open **Settings (gear) → Apps**. **Blast Radius** appears in the left sidebar under your apps. Open it. You should see:
+- A green **production** lozenge next to the title (a development install shows a blue "development" note instead).
 - **Connect Bitbucket**, with a connection code starting with `br1.`
-- **Weekly risk digest**, with a **Build digest now** button
-- **Goals**, with a **Sync goal details** button
+- **Weekly risk digest**, with a **Confluence space** picker, **Save**, and **Build digest now**
+- **Goals**, which syncs goal details automatically when the page opens and shows when it last synced, plus a **Sync goal details now** button
 
 Opening this page also creates the app's per-installation connection secret.
 
@@ -60,7 +61,7 @@ You can use your own data. Any pull request whose title, branch, description, or
 Past incidents are found in two ways: linked bugs/incidents on the PR's work item, and a JQL text search for **resolved Bugs** that mention the changed file names or folders (for example `savedCards.js` or `src/payments`).
 
 **Confluence**
-- Create a space with key **PAY** (the digest's default space; see limitations). Add a page or two about the payments code, for example "ADR-007: Never store raw card numbers; store processor tokens only", mentioning TD-2 or `savedCards.js`.
+- Create a space for the payments docs (our demo uses key **PAY**, the digest's default; you can pick any space for the digest on the admin page). Add a page or two about the payments code, for example "ADR-007: Never store raw card numbers; store processor tokens only", mentioning TD-2 or `savedCards.js`.
 
 **Atlassian goal (optional)**
 - Create a goal in Atlassian Home and link it in the **Goals** field of the epic TD-1 (or of TD-2 itself).
@@ -101,7 +102,14 @@ Open the pull request again (refresh).
 - **Decisions to read (Confluence):** the matching pages, linked.
 - **Goals this PR moves:** the goal linked to TD-1, shown as "via TD-1 (parent epic of TD-2)". Until goal details are synced (step 8) it reads **"Linked goal (details not synced yet)"** and links to the Jira work item.
 - Under the goal, a **Draft goal update** text block: Shipped / In review / Risks to watch, ending with a suggested status (for example "Suggested status: At risk"). It is a draft only. Blast Radius never posts goal updates or changes a goal's status.
-- **Suggested reviewers:** up to 3 people, merged from CODEOWNERS and Jira history (people who fixed related incidents or were assigned related work), excluding the PR author, each with a one-line reason. If the PR author is the only owner or Jira assignee, the panel says "Only the author owns this code. Add a second owner to CODEOWNERS."
+- **Suggested reviewers:** up to 3 people with a one-line reason each, from who fixed or resolved the related incidents, who owns or last edited the related Confluence docs, who is assigned the linked work, and CODEOWNERS. The PR author is always left out. If the author is the only person with that history, the panel names the author and what they did, and points to an ownership/on-call doc when one is related. Suggestions only: reviewers are never added to the PR. The merge check message lists them too.
+
+### Reviewer demo options
+
+On a one-person test site every incident and page belongs to the PR author, so you'll see the author-only message. To see named reviewers, pick one:
+1. Add a second (free) Atlassian user to the site and assign them TD-6 or TD-7 (or have them edit the ADR page). Reopen the PR: they appear as "Fixed TD-6 (…)".
+2. Open the pull request from a second Bitbucket account: the incidents' assignee is then no longer the author and is suggested.
+3. Ask Rovo about a Jira key instead of a PR ("Who should review TD-2?"): with no PR author known, the incident fixers and doc owners are listed.
 
 ## 7. The merge check
 
@@ -119,25 +127,29 @@ On Bitbucket Free the check can only be informational. On Premium a workspace ad
 Goal links are read from Jira's **Goals** field. Goal names, status, and target dates come from a small goal directory in the app's storage:
 
 1. First open the pull request once so the analysis records which work items hold goals.
-2. In Jira, open **Settings → Apps → Blast Radius** and click **Sync goal details**. This runs the Teamwork Graph curated query `jiraWorkItemGoals` as you.
+2. In Jira, open **Settings → Apps → Blast Radius**. The page syncs goal details automatically (at most every 30 minutes) by running the Teamwork Graph curated query `jiraWorkItemGoals` as you. **Sync goal details now** forces it.
 
-**Expected:** "Synced N goal(s) from Teamwork Graph", and the goals listed with name, status, and target date. Refresh the pull request: **Goals this PR moves** now shows the goal's name, status lozenge, and target date.
+**Expected:** "Last synced … · N goal(s) found", and the goals listed with name, status, and target date. With no analyzed PRs yet, the page explains that goals appear after the first pull request is analyzed. Refresh the pull request: **Goals this PR moves** now shows the goal's name, status lozenge, and target date.
 
 Alternative for automation: `scripts/import-goal-details.sh` posts goal details to the secret-protected `sync-goal-details` webtrigger.
 
 ## 9. Weekly risk digest (Confluence)
 
-The digest runs weekly on a schedule. To see it now, open Jira **Settings → Apps → Blast Radius** and click **Build digest now**.
+The digest runs weekly on a schedule. To see it now, open Jira **Settings → Apps → Blast Radius**, pick the **Confluence space** (and **Save**), then click **Build digest now**.
 
-**Expected:** a link to the Confluence page **"Blast Radius weekly risk digest"** in space PAY, with **Summary**, **Top risky changes**, **Pull requests analyzed this week**, **Goals moved this week**, **Incidents linked**, and **Decisions referenced**. Only pull requests analyzed in the last 7 days appear.
+**Expected:** a link to the Confluence page **"Blast Radius weekly risk digest"** in the chosen space (a development install writes "Blast Radius weekly risk digest (development)" so it never overwrites the production page), with **Summary**, **Top risky changes**, **Pull requests analyzed this week**, **Goals moved this week**, **Incidents linked**, and **Decisions referenced**. Only pull requests analyzed in the last 7 days appear.
 
 ## 10. Rovo agent
 
 In Jira, open **Rovo** (top bar) → **Agents** → **Blast Radius**. Try the conversation starters:
+- **What is the blast radius of PR 1?** (or paste the pull request link, or ask about a Jira key like TD-2): returns the risk and why, linked work and blockers, past incidents, Confluence docs to read, the goal with its draft update, and suggested reviewers. Rovo can't read Bitbucket, so it uses the analysis stored when the PR panel was opened (open the PR once first); for a Jira key with no analyzed PR it analyzes from Jira only and says so.
+- **Who should review TD-2?**: the same answer, focused on reviewers.
 - **Build this week's risk digest**: runs the digest and returns the page link.
 - **Draft a goal update from this week's pull requests**: returns the same draft goal update text as the panel, marked as a draft for the goal owner to review and post.
 
-If Rovo doesn't pick the action, start with "Use the draft goal update action:".
+If Rovo doesn't pick the action, start with "Use get blast radius:" or "Use the draft goal update action:".
+
+All webtriggers require the `x-blast-radius-secret` header. For scripted checks, the `ask-blast-radius` webtrigger takes `{ "pullRequest": "PR 1" }` and returns `{ "answer": "…" }`, the exact text the Rovo action returns.
 
 ## Troubleshooting
 
@@ -147,14 +159,16 @@ If Rovo doesn't pick the action, start with "Use the draft goal update action:".
 | "The Jira link stopped working" / **Reconnect Jira** | The code was rotated or the Jira app reinstalled. Copy a fresh code from Jira and paste it again. |
 | "Jira and Confluence context is unavailable right now." | Refresh the pull request. |
 | Merge check not listed | Enable custom merge checks at workspace level, then add "Blast Radius review" in the repository settings. |
-| Digest error "Confluence space PAY not found" | Create a space with key PAY (see limitations). |
-| Goal shows "details not synced yet" | Open the PR once, then click **Sync goal details** (step 8). |
+| Digest warns the space doesn't exist | Pick an existing space in the admin page's space picker and **Save**. |
+| Goal shows "details not synced yet" | Open the PR once, then open the admin page (it syncs) or click **Sync goal details now** (step 8). |
+| Bitbucket rejects the connection code as the wrong environment | Copy the code from the Jira install with the same environment (production with production). |
+| Rovo says it couldn't find the pull request | Open the PR in Bitbucket once, or ask with the Jira key. |
 
 ## Known limitations
 
 - **Two apps.** Forge can't combine Bitbucket workspace scopes with Jira/Confluence site scopes in one app, so there are two installation links.
-- **Goal details.** Forge rejects the Goals scope `read:goal:goals` (ECO-1420, ATLAS-328), and Teamwork Graph queries need a signed-in user, so they can't run from the webtrigger the PR app calls. Goal names/status/target dates therefore come from the admin **Sync goal details** button (Teamwork Graph, as the admin) or the import script.
+- **Goal details.** Forge rejects the Goals scope `read:goal:goals` (ECO-1420, ATLAS-328), and Teamwork Graph queries need a signed-in user, so they can't run from the webtrigger the PR app calls. Goal names/status/target dates therefore come from the admin page's goal sync (Teamwork Graph, as the admin, when the page opens) or the import script.
 - **Teamwork Graph use** is currently limited to the goal-details sync. The per-PR analysis reads Jira and Confluence through their REST and search APIs (as the app).
-- **Rovo.** The `log-pull-request` action only records the pull request reference and replies that analysis is "coming soon". The digest and draft-goal-update actions do real work.
-- **Digest space.** The digest writes to Confluence space `PAY` unless the `DIGEST_SPACE_KEY` app variable is set by the developer.
+- **Rovo and Bitbucket.** The Context app has no Bitbucket access, so Rovo answers from analyses the PR panel stored; a PR nobody has opened yet is answered from its Jira key only.
+- **Reviewers** depend on incidents having assignees/resolvers and pages having owners; on a one-person site they collapse to the author (see Reviewer demo options).
 - **Merge check** is informational. It always passes and never blocks a merge.

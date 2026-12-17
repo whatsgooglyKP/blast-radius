@@ -13,10 +13,12 @@ const keyFor = (prUrl, prTitle) =>
   `${PREFIX}${crypto.createHash('sha256').update(prUrl || prTitle || 'unknown').digest('hex').slice(0, 32)}`;
 
 /**
- * pr: optional Bitbucket facts sent by the PR app ({ id, state, approvedBy })
+ * pr: optional Bitbucket facts sent by the PR app ({ id, state, approvedBy, author })
  * used to draft goal updates ("TD-2 merged ... reviewed by Kevin").
+ * input: the PR app's changed files and PR-only risk, kept so the Rovo agent
+ * can re-run the analysis later without access to Bitbucket.
  */
-export const saveAnalysis = async (result, pr = {}) => {
+export const saveAnalysis = async (result, pr = {}, input = {}) => {
   const record = {
     prUrl: result.pullRequest.url,
     prTitle: result.pullRequest.title,
@@ -34,6 +36,15 @@ export const saveAnalysis = async (result, pr = {}) => {
     openBlockers: (result.openBlockers || []).map(({ key, summary }) => ({ key, summary })),
     goals: (result.goals || []).map(({ id, uuid, name }) => ({ id, uuid, name })),
     goalSources: (result.goalSources || []).slice(0, 10),
+    changedFiles: Array.isArray(input.changedFiles) ? input.changedFiles.filter((f) => typeof f === 'string').slice(0, 50) : [],
+    prRisk:
+      input.prRisk && typeof input.prRisk.score === 'number'
+        ? { score: input.prRisk.score, reasons: (input.prRisk.reasons || []).slice(0, 6).map((r) => String(r).slice(0, 200)) }
+        : null,
+    author: pr.author && (pr.author.accountId || pr.author.displayName)
+      ? { accountId: pr.author.accountId ? String(pr.author.accountId).slice(0, 128) : undefined, displayName: String(pr.author.displayName || '').slice(0, 80) }
+      : null,
+    reviewers: (result.suggestedReviewers || []).slice(0, 3).map(({ displayName, reason }) => ({ displayName, reason })),
   };
   await kvs.set(keyFor(record.prUrl, record.prTitle), record);
   return record;

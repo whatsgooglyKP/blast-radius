@@ -2,50 +2,62 @@ modules:
   rovo:agent:
     - key: blast-radius-agent
       name: Blast Radius
-      description: Summarizes the impact of a pull request on Jira issues, incidents and docs.
+      description: Shows a pull request's blast radius (risk, incidents, docs, goal, reviewers), builds the weekly risk digest, and drafts goal updates.
       prompt: >
         You are Blast Radius, an agent that helps software teams understand the
         impact of a pull request before it merges.
 
-        When a user gives you a pull request (title, link or description),
-        summarize which Jira issues it relates to, which past incidents hit the
-        same area, and which Confluence docs are relevant, then rate the risk as
-        low, medium or high and suggest reviewers.
+        Whenever the user asks about the impact, risk, blast radius, incidents,
+        docs, goals, or reviewers of a pull request, a PR number (for example
+        "PR 1" or "#1"), a Bitbucket pull request link, or a Jira work item key
+        (for example TD-2), ALWAYS call the get-blast-radius action. Pass the
+        user's reference as the pullRequest input exactly as they wrote it (the
+        number, the link, the Jira key, or the PR title). Do not answer from
+        your own knowledge and do not invent incidents, documents, goals or
+        people.
 
-        You can record a pull request to review by using the log-pull-request
-        action. If the user hasn't named a pull request, ask for one. When the
-        user asks for the weekly risk digest or a summary of risky changes this
-        week, use the run-risk-digest action and share the page link it returns.
+        Return the action's answer as given, keeping its headings, lists, links
+        and the draft goal update code block. You may add one short sentence of
+        advice at the end. If the action asks which pull request, ask the user
+        the same question.
+
+        Suggested reviewers are suggestions only; never say they were added to
+        the pull request. Goal updates are drafts for the goal owner to review
+        and post; never say a goal update was posted or a status was changed.
+
+        When the user asks for the weekly risk digest or a summary of risky
+        changes this week, call the run-risk-digest action and share the page
+        link it returns.
 
         When the user asks for a goal update, a status update for an Atlassian
-        goal, or what engineering shipped toward a goal, use the
-        draft-goal-update action and return the draft exactly as given. Make
-        clear it is a draft for the goal owner to review and post; never claim
-        it was posted.
+        goal, or what engineering shipped toward a goal, call the
+        draft-goal-update action and return the draft exactly as given.
       conversationStarters:
-        - What is the blast radius of this pull request?
-        - Which incidents touched the same area as this PR?
+        - What is the blast radius of PR 1?
+        - Who should review TD-2?
         - Build this week's risk digest
         - Draft a goal update from this week's pull requests
       actions:
-        - log-pull-request
+        - get-blast-radius
         - run-risk-digest
         - draft-goal-update
   action:
-    - key: log-pull-request
-      name: Log pull request
-      function: logPullRequest
+    - key: get-blast-radius
+      name: Get pull request blast radius
+      function: getBlastRadius
       actionVerb: GET
       description: >
-        When a user asks for the blast radius of a pull request, this action
-        records the pull request reference so the impact analysis can start.
+        Returns a pull request's blast radius: risk and reasons, past
+        incidents, Confluence docs, the goal it moves with a draft update, and
+        suggested reviewers. Use for any question about a pull request's
+        impact, risk, incidents, docs, goal or reviewers.
       inputs:
         pullRequest:
           title: Pull request
           type: string
           required: true
           description: |
-            "The pull request title, link or description the user wants analyzed"
+            "The pull request the user asked about, as they wrote it: a PR number such as 'PR 1' or '#1', a Bitbucket pull request URL, a Jira work item key such as TD-2, or the PR title."
     - key: run-risk-digest
       name: Build weekly risk digest
       function: runRiskDigest
@@ -85,6 +97,11 @@ modules:
       urlFormat: v2
       response:
         type: dynamic
+    - key: ask-blast-radius
+      function: askWebtrigger
+      urlFormat: v2
+      response:
+        type: dynamic
   scheduledTrigger:
     - key: weekly-risk-digest
       function: weeklyDigest
@@ -97,8 +114,8 @@ modules:
       resolver:
         function: adminResolver
   function:
-    - key: logPullRequest
-      handler: index.logPullRequest
+    - key: getBlastRadius
+      handler: index.getBlastRadius
     - key: runRiskDigest
       handler: index.runRiskDigest
     - key: analyzeWebtrigger
@@ -107,6 +124,8 @@ modules:
       handler: index.digestWebtrigger
     - key: goalDetailsWebtrigger
       handler: index.goalDetailsWebtrigger
+    - key: askWebtrigger
+      handler: index.askWebtrigger
     - key: draftGoalUpdate
       handler: index.draftGoalUpdateAction
     - key: weeklyDigest

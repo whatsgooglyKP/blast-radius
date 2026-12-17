@@ -15,7 +15,8 @@ export const weeklyDigest = async (event, context) => {
   }
   try {
     const result = await runDigest({ skipIfEmpty: true });
-    if (!result.skipped) console.log(`Weekly digest done: ${result.url}`);
+    if (result.ok === false) console.warn(`Weekly digest not written: ${result.message}`);
+    else if (!result.skipped) console.log(`Weekly digest done: ${result.url}`);
   } catch (e) {
     console.error('Weekly digest failed:', e.message);
   }

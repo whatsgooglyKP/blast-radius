@@ -15,7 +15,8 @@ import { loadPullRequestContext } from './prContext';
 import { loadCodeowners } from './codeowners';
 import { getConnection } from './connection';
 import { assessPullRequest } from './risk';
-import { loadMembers, mergeReviewers } from './reviewers';
+import { appEnvironment } from './connection';
+import { loadMembers, mergeReviewers, reviewersForMergeCheck } from './reviewers';
 
 const ANALYSIS_TIMEOUT_MS = 15000;
 
@@ -46,6 +47,7 @@ export const buildReport = async ({ workspaceId, repositoryId, pullRequestId, wi
 
   const report = {
     summary,
+    environment: appEnvironment(),
     connected: false,
     connectionSource: null,
     impact: null,
@@ -88,7 +90,14 @@ export const buildReport = async ({ workspaceId, repositoryId, pullRequestId, wi
         prTitle: summary.title,
         prUrl: summary.url,
         prRisk: { score: report.localRisk.score, reasons: report.localRisk.reasons },
-        pr: { id: summary.id, state: summary.state, approvedBy: summary.approvedBy },
+        pr: {
+          id: summary.id,
+          state: summary.state,
+          approvedBy: summary.approvedBy,
+          author: summary.authorUser
+            ? { accountId: summary.authorUser.account_id, displayName: summary.authorUser.display_name }
+            : null,
+        },
       });
       report.risk = {
         level: report.impact.riskLevel,
@@ -126,13 +135,13 @@ export const summarizeForMergeCheck = (report) => {
       ? 'Jira/Confluence context unavailable.'
       : 'Connect Jira in workspace settings for incident and decision context.';
     const keys = summary.jiraKeys.length ? ` Linked ${summary.jiraKeys.join(', ')}.` : ' No Jira key found.';
-    return `Blast Radius: ${level} risk (PR only).${keys} ${reason} ${tail}`.replace(/\s+/g, ' ').trim();
+    return `Blast Radius: ${level} risk (PR only).${keys} ${reason} ${reviewersForMergeCheck(report.reviewers)} ${tail}`.replace(/\s+/g, ' ').trim();
   }
   const incidents = (impact.relatedIncidents || []).length;
   const decisions = (impact.confluenceDecisions || []).length;
   return `Blast Radius: ${level} risk. ${incidents} past incident(s), ${decisions} decision doc(s) for ${
     summary.jiraKeys.join(', ') || 'this change'
-  }. ${goalsForMergeCheck(impact.goals)} ${reason}`
+  }. ${goalsForMergeCheck(impact.goals)} ${reason} ${reviewersForMergeCheck(report.reviewers)}`
     .replace(/\s+/g, ' ')
     .trim();
 };
