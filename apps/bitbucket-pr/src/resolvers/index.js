@@ -29,7 +29,7 @@ resolver.define('getPullRequestSummary', async ({ context }) => {
     return report;
   } catch (error) {
     console.error('Panel failed to load PR context:', error.message);
-    return { error: error.message };
+    return { error: error.message || 'unknown error' };
   }
 });
 

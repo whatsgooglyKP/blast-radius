@@ -11,31 +11,20 @@
  * BLAST_RADIUS_URL / BLAST_RADIUS_SECRET Forge variables remain as a
  * developer override and are used only when no code has been saved.
  */
+import { getAppContext } from '@forge/api';
 import { kvs } from '@forge/kvs';
 
-const CONNECTION_KEY = 'context-connection';
-const ALLOWED_HOST = /^[a-z0-9-]+\.webtrigger\.atlassian\.app$/;
+export { environmentMismatch, envLabel, parseConnectionCode } from './connectionCode';
 
-export const parseConnectionCode = (code) => {
-  const trimmed = String(code || '').trim();
-  if (!trimmed.startsWith('br1.')) throw new Error('That is not a Blast Radius connection code (it should start with br1.).');
-  let data;
+const CONNECTION_KEY = 'context-connection';
+
+/** PRODUCTION, DEVELOPMENT or STAGING for this Bitbucket install ('' if unknown). */
+export const appEnvironment = () => {
   try {
-    data = JSON.parse(Buffer.from(trimmed.slice(4), 'base64url').toString('utf8'));
+    return String(getAppContext().environmentType || '').toUpperCase();
   } catch (e) {
-    throw new Error('The connection code is incomplete. Copy it again from Jira.');
+    return '';
   }
-  let host;
-  try {
-    host = new URL(data.url).host;
-  } catch (e) {
-    throw new Error('The connection code has no valid link.');
-  }
-  if (!ALLOWED_HOST.test(host) || !data.url.startsWith('https://')) {
-    throw new Error('The connection code points somewhere other than an Atlassian web trigger.');
-  }
-  if (!data.secret || String(data.secret).length < 32) throw new Error('The connection code has no secret.');
-  return { url: data.url, secret: String(data.secret), site: data.site || '' };
 };
 
 export const getConnection = async () => {
@@ -52,7 +41,7 @@ export const getConnection = async () => {
 };
 
 export const saveConnection = async (conn) => {
-  await kvs.setSecret(CONNECTION_KEY, { url: conn.url, secret: conn.secret, site: conn.site, savedAt: new Date().toISOString() });
+  await kvs.setSecret(CONNECTION_KEY, { url: conn.url, secret: conn.secret, site: conn.site, env: conn.env || '', savedAt: new Date().toISOString() });
 };
 
 export const clearConnection = async () => kvs.deleteSecret(CONNECTION_KEY);

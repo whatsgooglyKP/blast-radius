@@ -25,7 +25,9 @@ const App = () => {
 
   const refresh = () => {
     setStatus(null);
-    invoke('getConnectionStatus').then(setStatus).catch((e) => setStatus({ error: e.message }));
+    invoke('getConnectionStatus')
+      .then(setStatus)
+      .catch((e) => setStatus({ connected: false, loadError: e.message || String(e) }));
   };
   useEffect(refresh, []);
 
@@ -34,12 +36,13 @@ const App = () => {
     setMessage(null);
     invoke('saveConnectionCode', { code })
       .then((r) => {
-        setMessage(r.ok ? { ok: true, text: `Connected to ${r.site || 'Jira'}.` } : { ok: false, text: r.error });
+        setMessage(r.ok ? { ok: true, text: `Connected to ${r.site || 'Jira'}.` } : { ok: false, text: r.error || 'Could not save the code.' });
         if (r.ok) {
           setCode('');
           refresh();
         }
       })
+      .catch((e) => setMessage({ ok: false, text: `Could not save the code: ${e.message || e}` }))
       .finally(() => setBusy(false));
   };
 
@@ -50,7 +53,27 @@ const App = () => {
 
   return (
     <Stack space="space.200">
-      <Heading size="medium">Blast Radius</Heading>
+      <Inline space="space.100" alignBlock="center">
+        <Heading size="medium">Blast Radius</Heading>
+        {status && status.environment && status.environment.env ? (
+          <Lozenge appearance={status.environment.env === 'PRODUCTION' ? 'success' : 'new'}>
+            {status.environment.label}
+          </Lozenge>
+        ) : null}
+      </Inline>
+      {status && status.environment && status.environment.env && status.environment.env !== 'PRODUCTION' && (
+        <SectionMessage appearance="information" title="Development install">
+          <Text>
+            Paste the code from the development Blast Radius install in Jira. Codes from the production install are
+            rejected here, so test data never mixes with the real workspace.
+          </Text>
+        </SectionMessage>
+      )}
+      {status && status.loadError && (
+        <SectionMessage appearance="warning" title="Could not check the connection">
+          <Text>{status.loadError}. Reload the page to try again.</Text>
+        </SectionMessage>
+      )}
       <Text>
         The pull request panel already works: it rates risk from the changed paths, diff size, and tests, and suggests
         reviewers from CODEOWNERS. Connect Jira to add past incidents, Confluence decisions, and reviewers from Jira history.
@@ -63,6 +86,7 @@ const App = () => {
           <Text>
             {status.site || 'Jira site'}
             {status.source === 'variables' ? ' (developer variables)' : ''}
+            {status.codeEnv ? ` (${status.codeEnv} install)` : ''}
             {status.error ? ` · ${status.error}` : ''}
           </Text>
         </Inline>

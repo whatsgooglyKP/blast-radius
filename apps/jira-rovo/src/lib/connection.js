@@ -15,6 +15,7 @@
 import crypto from 'node:crypto';
 import api, { route, webTrigger } from '@forge/api';
 import { kvs } from '@forge/kvs';
+import { environmentType } from './settings';
 
 const SECRET_KEY = 'connection-secret';
 export const ANALYZE_TRIGGER = 'analyze-pull-request';
@@ -54,6 +55,7 @@ export const getConnectionCode = async ({ rotate = false } = {}) => {
   } catch (e) {
     // Site name is only a label for the Bitbucket side.
   }
-  const payload = Buffer.from(JSON.stringify({ v: 1, url, secret, site })).toString('base64url');
-  return { code: `br1.${payload}`, site };
+  const env = environmentType();
+  const payload = Buffer.from(JSON.stringify({ v: 1, url, secret, site, env })).toString('base64url');
+  return { code: `br1.${payload}`, site, env };
 };

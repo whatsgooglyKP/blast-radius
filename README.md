@@ -18,11 +18,12 @@ Built by Kevin Pinard for [Atlassian Codegeist 2026](https://codegeist2026.devpo
 | Linked Jira work | PR panel | Jira keys from the title, branch, description and commits, with status and related work |
 | Related past incidents | PR panel | Resolved bugs linked to the work or matching the changed files |
 | Decisions to read | PR panel | Confluence pages linked from the Jira work or found by search |
-| Suggested reviewers | PR panel | Up to 3 people from CODEOWNERS and Jira history, excluding the author, each with a reason |
+| Suggested reviewers | PR panel, merge check, Rovo | Up to 3 people who fixed related incidents, own or last edited the related Confluence docs, are assigned the linked work, or own the code in CODEOWNERS. The author is left out, each gets a one-line reason, and they are suggestions only (never added to the PR) |
 | **Goals this PR moves** | PR panel, merge check | The Atlassian goal linked to the Jira work or its epic, with status, target date, and a **draft** goal update (never posted) |
 | Blast Radius review | Merge check | Informational custom merge check on push and merge; never blocks |
 | Weekly risk digest | Confluence | Weekly page of analyzed PRs, riskiest changes, incidents, decisions, and goals moved |
-| Rovo agent | Rovo | Builds the digest and drafts goal updates on request |
+| **Rovo agent** | Rovo chat | "What's the blast radius of PR 1?" (or a PR link, or a Jira key) returns risk and why, past incidents, docs, the goal with a draft update, and suggested reviewers. Also builds the digest and drafts goal updates |
+| Admin page | Jira settings → Apps | Environment banner, connection code, digest space picker, Build digest now, goal details that sync automatically on open |
 | Zero-setup mode | PR panel | Works right after install, before Jira is connected, using PR-only risk and CODEOWNERS |
 
 ## Screenshots
@@ -52,19 +53,23 @@ PR app  blast-radius-pr  (Bitbucket workspace)        App ID e4e6dcf9-385f-45ec-
   |  header: shared secret from the connection code
   v
 Context app  blast-radius  (Jira + Confluence site)   App ID c9f33e49-92bf-4dcb-a7b2-ef45dafe7591
-  |- webtrigger x3        analyze-pull-request, run-risk-digest-now, sync-goal-details
-  |- jira:adminPage       connection code, Build digest now, Sync goal details
+  |- webtrigger x4        analyze-pull-request, run-risk-digest-now, sync-goal-details, ask-blast-radius
+  |- jira:adminPage       environment, connection code, digest space, Build digest now, goal sync
   |- scheduledTrigger     weekly digest
-  |- rovo:agent + action  Blast Radius agent: log-pull-request, run-risk-digest, draft-goal-update
+  |- rovo:agent + action  Blast Radius agent: get-blast-radius, run-risk-digest, draft-goal-update
   |
   |- Jira REST      work items, links, JQL incident search, Goals field
   |- Confluence     CQL search, digest page
-  `- Teamwork Graph jiraWorkItemGoals (as the admin, from the Sync goal details button)
+  `- Teamwork Graph jiraWorkItemGoals (as the admin, when the admin page opens)
 ```
 
-The PR app reads the pull request, commits, diffstat and CODEOWNERS from the Bitbucket REST API, scores PR-only risk, and, when connected, asks the Context app for Jira and Confluence context. Forge storage is per installation, so the apps don't share storage; each analysis is stored by the Context app for the digest.
+The PR app reads the pull request, commits, diffstat and CODEOWNERS from the Bitbucket REST API, scores PR-only risk, and, when connected, asks the Context app for Jira and Confluence context. Forge storage is per installation, so the apps don't share storage; each analysis (PR link, Jira keys, changed files, PR-only risk, author) is stored by the Context app for the digest and for the Rovo agent, which has no Bitbucket access of its own. When Rovo is asked about a pull request it finds the stored analysis by PR number, link, Jira key or title and re-runs the Jira/Confluence part so the answer is current; with nothing stored it falls back to a Jira-key analysis.
 
-**Connecting the apps:** Jira **Settings → Apps → Blast Radius** shows a connection code (`br1.…`) holding the Context app's webtrigger URL and a random per-installation secret kept in Forge secret storage. A Bitbucket workspace admin pastes it in **Workspace settings → Forge apps → Blast Radius**. No environment variables are needed.
+All four webtriggers require the `x-blast-radius-secret` header. `ask-blast-radius` takes `{ "pullRequest": "PR 1" }` and returns `{ answer }`, the exact markdown the Rovo action returns, so the answer can be checked without Rovo chat.
+
+**Development vs production:** the admin page and the PR panel show which environment they belong to; development writes its own digest page ("… (development)"); the connection code carries its environment and the Bitbucket app rejects a code from the other environment.
+
+**Connecting the apps:** Jira **Settings → Apps → Blast Radius** shows a connection code (`br1.…`) holding the Context app's webtrigger URL and a random per-installation secret kept in Forge secret storage. A Bitbucket workspace admin pastes it in **Workspace settings → Forge apps → Blast Radius**. No environment variables are needed. The digest space is picked on the same Jira page (stored in app storage; falls back to the `DIGEST_SPACE_KEY` variable, then `PAY`).
 
 ## Goal tracking: which company goal does this PR move?
 
@@ -126,16 +131,16 @@ Judges installing from the installation links should follow [docs/TESTING.md](do
 ## Tests
 
 ```bash
-cd apps/jira-rovo && npm test      # 11 tests: goal linking, status, draft update, digest goal summary
-cd apps/bitbucket-pr && npm test   # 3 tests: goal formatting for the panel and merge check
+cd apps/jira-rovo && npm test      # 23 tests: goals and drafts, reviewers, PR lookup, Rovo answer, digest settings
+cd apps/bitbucket-pr && npm test   # 9 tests: goal formatting, reviewer merging, connection code and environment check
 ```
 
 ## Known limitations
 
-- Goal names, status and target dates need the admin **Sync goal details** step (or the import script), because Forge doesn't offer the Goals scope yet.
+- Goal names, status and target dates come from the admin page's goal sync, which runs when a Jira admin opens the page (or from the import script), because Forge doesn't offer the Goals scope yet.
 - Teamwork Graph is used for the goal-details sync. The per-PR analysis uses the Jira and Confluence REST and search APIs.
-- The Rovo `log-pull-request` action records the pull request reference only; full analysis from Rovo chat is not wired up yet.
-- The weekly digest writes to Confluence space `PAY` by default (override with the `DIGEST_SPACE_KEY` app variable).
+- The Rovo agent answers about pull requests the Bitbucket panel has analyzed at least once (it can't read Bitbucket itself); for others it falls back to Jira-key analysis.
+- Reviewer suggestions depend on incidents having assignees or resolvers and pages having owners. On a one-person site they collapse to the author, which Blast Radius reports instead of suggesting nobody silently.
 - The merge check is informational and always passes.
 
 ## License

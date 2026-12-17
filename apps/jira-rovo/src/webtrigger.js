@@ -3,6 +3,7 @@ import { isAuthorized } from './lib/connection';
 import { runDigest } from './lib/digest';
 import { draftGoalUpdate } from './lib/goals';
 import { saveGoalDetails } from './lib/goalStore';
+import { getBlastRadius } from './prAction';
 import { listAnalyses, saveAnalysis } from './lib/store';
 
 const json = (statusCode, body) => ({
@@ -23,7 +24,7 @@ const guard = async (request) => {
 };
 
 /**
- * POST { jiraKeys: [], changedFiles: [], prTitle, prUrl, prRisk?, pr?: { id, state, approvedBy } }
+ * POST { jiraKeys: [], changedFiles: [], prTitle, prUrl, prRisk?, pr?: { id, state, approvedBy, author: { accountId, displayName } } }
  * Header: x-blast-radius-secret: <shared secret>
  * Called by the Bitbucket PR app; returns the impact summary as JSON and
  * stores it for the weekly digest.
@@ -41,12 +42,13 @@ export const analyzeWebtrigger = async (request) => {
     return json(400, { error: 'jiraKeys and changedFiles must be arrays.' });
   }
   try {
-    const result = await analyzePullRequest(payload);
+    const pr = payload.pr && typeof payload.pr === 'object' ? payload.pr : {};
+    const result = await analyzePullRequest({ ...payload, author: pr.author || null });
     // Connection tests send no keys or files; don't put them in the digest.
     const isTest = !payload.jiraKeys.length && !payload.changedFiles.length;
     let saved = null;
     try {
-      if (!isTest) saved = await saveAnalysis(result, payload.pr || {});
+      if (!isTest) saved = await saveAnalysis(result, pr, payload);
     } catch (e) {
       console.warn('Could not store analysis for digest:', e.message);
     }
@@ -77,12 +79,30 @@ export const analyzeWebtrigger = async (request) => {
   }
 };
 
+/**
+ * POST (same secret header) { pullRequest: "PR 1" | link | Jira key }
+ * Returns { answer }: exactly the markdown the Rovo agent's get-blast-radius
+ * action returns, so the answer can be checked without opening Rovo chat.
+ */
+export const askWebtrigger = async (request) => {
+  const denied = await guard(request);
+  if (denied) return denied;
+  let body;
+  try {
+    body = JSON.parse(request.body || '{}');
+  } catch (e) {
+    return json(400, { error: 'Body must be JSON.' });
+  }
+  return json(200, { answer: await getBlastRadius({ pullRequest: body.pullRequest || body.query || '' }) });
+};
+
 /** POST (same secret header): build the weekly digest page right now. */
 export const digestWebtrigger = async (request) => {
   const denied = await guard(request);
   if (denied) return denied;
   try {
-    return json(200, await runDigest());
+    const r = await runDigest();
+    return json(r.ok === false ? 409 : 200, r);
   } catch (e) {
     console.error('Digest failed:', e.message);
     return json(500, { error: e.message });

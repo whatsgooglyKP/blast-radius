@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import ForgeReconciler, {
+  Button,
   CodeBlock,
   Heading,
+  Inline,
   Link,
   Lozenge,
   SectionMessage,
@@ -44,25 +46,41 @@ const IssueLine = ({ issue, extra }) => (
 const App = () => {
   const [result, setResult] = useState(null);
 
-  useEffect(() => {
-    invoke('getPullRequestSummary').then(setResult).catch((error) => {
-      setResult({ error: error.message || String(error) });
-    });
-  }, []);
+  const load = () => {
+    setResult(null);
+    invoke('getPullRequestSummary')
+      .then((r) => setResult(r || { error: 'No response from Blast Radius.' }))
+      .catch((error) => setResult({ error: error.message || String(error) }));
+  };
+  useEffect(load, []);
 
   if (!result) {
-    return <Spinner label="Loading Blast Radius" />;
+    return (
+      <Inline space="space.100" alignBlock="center">
+        <Spinner label="Analyzing this pull request" />
+        <Text>Checking Jira work, past incidents, Confluence decisions, and goals…</Text>
+      </Inline>
+    );
   }
 
   if (result.error) {
     return (
-      <SectionMessage appearance="warning" title="Blast Radius could not load">
-        <Text>{result.error}</Text>
+      <SectionMessage
+        appearance="warning"
+        title="Blast Radius could not analyze this pull request"
+        actions={[<Button key="retry" onClick={load}>Try again</Button>]}
+      >
+        <Text>
+          {result.error === 'Missing pull request context.'
+            ? 'Open this panel from a pull request page.'
+            : `Bitbucket did not return the pull request details (${result.error}). This is usually temporary.`}
+        </Text>
       </SectionMessage>
     );
   }
 
-  const { summary, impact, impactError, risk, reviewers, authorOnly, connected, reconnect } = result;
+  const { summary, impact, impactError, risk, reviewers = [], authorOnly, connected, reconnect, environment } = result;
+  const nonProd = environment && environment !== 'PRODUCTION';
   const added = summary.files.reduce((sum, f) => sum + f.linesAdded, 0);
   const removed = summary.files.reduce((sum, f) => sum + f.linesRemoved, 0);
   const linked = impact ? impact.linkedIssues : [];
@@ -70,10 +88,18 @@ const App = () => {
   const incidents = impact ? impact.relatedIncidents : [];
   const decisions = impact ? impact.confluenceDecisions : [];
   const goals = impact ? impact.goals || [] : [];
+  const reviewerNotes = impact ? impact.reviewerNotes || null : null;
+  const ownerDocs = (reviewerNotes && reviewerNotes.ownerDocs) || [];
   const settingsUrl = summary.url ? `${summary.url.split('/').slice(0, 4).join('/')}/workspace/settings` : null;
 
   return (
     <Stack space="space.200">
+      {nonProd && (
+        <Text>
+          <Lozenge appearance="new">{environment.toLowerCase()} build</Lozenge> This is the {environment.toLowerCase()}{' '}
+          install of Blast Radius, linked to its own Jira install.
+        </Text>
+      )}
       <SectionMessage
         appearance={risk.level === 'high' ? 'error' : risk.level === 'medium' ? 'warning' : 'success'}
         title={`Risk: ${risk.level.toUpperCase()}`}
@@ -194,14 +220,36 @@ const App = () => {
         {reviewers.length ? (
           reviewers.map((r) => (
             <Text key={r.accountId || r.name}>
-              <Strong>{r.name}</Strong>
-              {r.isAuthor ? ' (author)' : ''} · {r.reason}
+              <Strong>{r.name}</Strong> · {r.reason}
             </Text>
           ))
+        ) : authorOnly || (reviewerNotes && reviewerNotes.authorExcluded) ? (
+          <Text>
+            Only <Strong>{summary.author}</Strong> (the author) has history here
+            {reviewerNotes && reviewerNotes.author && reviewerNotes.author.reason
+              ? `: ${reviewerNotes.author.reason.charAt(0).toLowerCase()}${reviewerNotes.author.reason.slice(1)}`
+              : ''}
+            . Nobody else fixed the related incidents, owns the related docs, or owns this code, so there is no second
+            reviewer to suggest. Consider adding a second owner to CODEOWNERS.
+          </Text>
         ) : (
-          <Empty>No CODEOWNERS rules{impact ? ' or Jira history' : ''} matched this change.</Empty>
+          <Empty>No CODEOWNERS rules{impact ? ', incident fixers, or doc owners' : ''} matched this change.</Empty>
         )}
-        {authorOnly && <Text>Only the author owns this code. Add a second owner to CODEOWNERS.</Text>}
+        {!reviewers.length &&
+          ownerDocs.map((d) => (
+            <Text key={d.url || d.title}>
+              For a second pair of eyes, ask an owner listed in{' '}
+              {d.url ? (
+                <Link href={d.url} openNewTab>
+                  {d.title}
+                </Link>
+              ) : (
+                d.title
+              )}
+              .
+            </Text>
+          ))}
+        <Text>Suggestions only: Blast Radius never adds reviewers to the pull request.</Text>
       </Section>
     </Stack>
   );
