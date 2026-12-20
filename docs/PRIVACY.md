@@ -29,4 +29,4 @@ show suggested reviewers.
 platform policy. Rotating the connection code on the Jira admin page
 invalidates the old secret.
 
-**Contact.** [support email to be added]
+**Contact.** KP@kevinpinard.studio

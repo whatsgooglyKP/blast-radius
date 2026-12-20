@@ -1,7 +1,7 @@
 # Blast Radius: Devpost submission draft
 
 Draft for [Codegeist 2026](https://codegeist2026.devpost.com/). Category: **Apps for Software Teams**.
-Deadline: Tue Dec 22, 2026, 12:00 PM PT (3:00 PM ET). Items in `[brackets]` need Kevin's input.
+Deadline: Tue Dec 22, 2026, 12:00 PM PT (3:00 PM ET). Only the video demo link is still pending.
 
 ---
 
@@ -31,7 +31,7 @@ Paste or link [docs/TESTING.md](TESTING.md). It covers both installation links, 
 
 ## Video demo link
 
-`[YouTube link, public, under 5 minutes]`
+Pending YouTube upload (public, under 5 minutes).
 
 ---
 
@@ -75,7 +75,7 @@ Two Forge apps, because a Forge manifest can't combine Bitbucket workspace scope
 - **Reviewers:** incident assignees and resolvers (from the Jira changelog), Confluence page owners and last editors (Confluence v2 API), and story assignees, weighted and merged with CODEOWNERS in the PR app; the author is excluded by Atlassian account ID.
 - **Storage:** Forge KVS keeps the latest analysis per pull request (changed files, PR-only risk and author included, for the digest and Rovo; pruned after 60 days), the goal directory, and admin settings (digest space, last goal sync).
 - **Dev vs prod:** both apps detect their environment; development writes its own digest page, and the connection code carries its environment so a development Bitbucket install can't connect to production Jira.
-- **Tests:** 32 unit tests with `node --test` (23 in the Context app, 9 in the PR app): goal linking and drafts, reviewer ranking and author exclusion, PR lookup from chat text, the Rovo answer format, digest settings, reviewer merging, and the connection-code environment check.
+- **Tests:** 38 unit tests with `node --test` (26 in the Context app, 12 in the PR app): goal linking and drafts, reviewer ranking and author exclusion, PR lookup from chat text, the Rovo answer format, digest settings, reviewer merging, and the connection-code environment check.
 
 ## Challenges we ran into
 
@@ -114,7 +114,7 @@ Blast Radius is for developers and reviewers. It sits where they already work, t
 
 ## Built during the submission period
 
-Blast Radius was built during the Codegeist 2026 submission period (which opened Oct 27, 2026). The repository's first commits are dated Nov 16, 2026, and all app code was written after that. `[Kevin: confirm.]`
+Blast Radius was built during the Codegeist 2026 submission period (which opened Oct 27, 2026). The repository's first commits are dated Nov 16, 2026, and all app code was written after that.
 
 ## Bonus prizes (optional)
 

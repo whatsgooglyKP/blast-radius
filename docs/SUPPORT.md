@@ -1,6 +1,6 @@
 # Blast Radius support (draft)
 
-- Email: [to be added]
+- Email: KP@kevinpinard.studio
 - Response time: within 2 business days (ET).
 - Include: Jira site URL, Bitbucket workspace, PR link, and a screenshot of the
   Blast Radius panel or merge check message.

@@ -28,13 +28,31 @@ Built by Kevin Pinard for [Atlassian Codegeist 2026](https://codegeist2026.devpo
 
 ## Screenshots
 
-_Screenshots to be added:_
+All screenshots are from the production deployments on real Jira, Confluence, Bitbucket, and Rovo.
 
-- `docs/screenshots/pr-panel.png`: the Blast Radius panel on a pull request (risk banner, incidents, decisions, reviewers)
-- `docs/screenshots/goals.png`: the **Goals this PR moves** section with a draft goal update
-- `docs/screenshots/merge-check.png`: the **Blast Radius review** merge check
-- `docs/screenshots/digest.png`: the weekly risk digest in Confluence
-- `docs/screenshots/admin.png`: the Jira admin page
+**Ask Rovo: Blast Radius agent reports PR #1 as Risk: HIGH, with the reasons, linked Jira work, past incidents, and Confluence decisions**
+
+![Ask Rovo: Blast Radius agent, PR #1 Risk HIGH](docs/screenshots/rovo.png)
+
+**Bitbucket PR #1: Blast Radius panel with Risk: HIGH, linked Jira work, related past incidents, and decisions to read**
+
+![Bitbucket PR panel showing Risk HIGH](docs/screenshots/pr-panel.png)
+
+**Bitbucket PR #1: Goals this PR moves and the draft goal update (draft only, never posted)**
+
+![Goals this PR moves and draft goal update](docs/screenshots/goals.png)
+
+**Bitbucket PR #1: the informational "Blast Radius review" merge check (passes, never blocks merges)**
+
+![Blast Radius review informational merge check](docs/screenshots/merge-check.png)
+
+**Confluence: the weekly risk digest with summary, top risky changes, goals moved, incidents, and decisions**
+
+![Confluence Blast Radius weekly risk digest](docs/screenshots/digest.png)
+
+**Jira admin page (production): connection code (redacted), digest space picker, and synced goal details**
+
+![Jira Blast Radius admin page with the connection code redacted](docs/screenshots/admin.png)
 
 ## Architecture
 
