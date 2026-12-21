@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test-and-lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install Context app dependencies
+        working-directory: apps/jira-rovo
+        run: npm ci
+
+      - name: Test Context app (jira-rovo)
+        working-directory: apps/jira-rovo
+        run: npm test
+
+      - name: Install PR app dependencies
+        working-directory: apps/bitbucket-pr
+        run: npm ci
+
+      - name: Lint PR app (bitbucket-pr)
+        working-directory: apps/bitbucket-pr
+        run: npm run lint
+
+      - name: Test PR app (bitbucket-pr)
+        working-directory: apps/bitbucket-pr
+        run: npm test

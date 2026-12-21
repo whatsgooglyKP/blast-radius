@@ -15,7 +15,9 @@
  */
 import api, { route } from '@forge/api';
 import { kvs, WhereConditions } from '@forge/kvs';
+import { isValidJiraKey } from './analyzePure';
 import { findGoalsFieldId, goalAris, normalizeGoalEntry, parseGoalAri } from './goals';
+import { withRetry } from './retry';
 
 const DIR_PREFIX = 'goal:';
 const FIELD_CACHE_KEY = 'goals-field-id';
@@ -29,7 +31,9 @@ export const getGoalsFieldId = async () => {
   } catch (e) {
     // Cache miss is fine.
   }
-  const res = await api.asApp().requestJira(route`/rest/api/3/field`, { headers: { Accept: 'application/json' } });
+  const res = await withRetry(() =>
+    api.asApp().requestJira(route`/rest/api/3/field`, { headers: { Accept: 'application/json' } })
+  );
   if (!res.ok) throw new Error(`Jira ${res.status} reading fields`);
   const id = findGoalsFieldId(await res.json());
   await kvs.set(FIELD_CACHE_KEY, { id, at: Date.now() });
@@ -39,12 +43,15 @@ export const getGoalsFieldId = async () => {
 /** Reads the Goals field for a list of issue keys in one JQL call: key -> [goal ARI]. */
 export const readGoalsForKeys = async (keys, fieldId) => {
   const out = new Map();
-  if (!keys.length || !fieldId) return out;
-  const res = await api.asApp().requestJira(route`/rest/api/3/search/jql`, {
-    method: 'POST',
-    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-    body: JSON.stringify({ jql: `key in (${keys.join(',')})`, fields: [fieldId], maxResults: 50 }),
-  });
+  const validKeys = [...new Set((keys || []).filter(isValidJiraKey))].slice(0, 50);
+  if (!validKeys.length || !fieldId) return out;
+  const res = await withRetry(() =>
+    api.asApp().requestJira(route`/rest/api/3/search/jql`, {
+      method: 'POST',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jql: `key in (${validKeys.join(',')})`, fields: [fieldId], maxResults: 50 }),
+    })
+  );
   if (!res.ok) throw new Error(`Jira ${res.status} reading goals`);
   const data = await res.json();
   for (const issue of data.issues || []) out.set(issue.key, goalAris(issue.fields[fieldId]));
@@ -97,7 +104,7 @@ export const TWG_OPERATIONS = {
 };
 
 const twg = async (query, variables, operationName) => {
-  const res = await api.asUser().requestTeamworkGraph(query, variables, operationName);
+  const res = await withRetry(() => api.asUser().requestTeamworkGraph(query, variables, operationName));
   const body = await res.json().catch(() => ({}));
   if (!res.ok || (body.errors && body.errors.length && !body.data)) {
     throw new Error(`Teamwork Graph ${res.status}: ${JSON.stringify(body.errors || body).slice(0, 300)}`);

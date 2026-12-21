@@ -4,9 +4,27 @@
  */
 
 const md = (s) => String(s == null ? '' : s).replace(/([\[\]])/g, '\\$1');
-const link = (text, url) => (url ? `[${md(text)}](${url})` : md(text));
+
+/** Only allow http(s) URLs and percent-encode chars that break Markdown link syntax. */
+export const safeMarkdownUrl = (url) => {
+  if (!url) return '';
+  const trimmed = String(url).trim();
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return '';
+    return trimmed.replace(/\s+/g, '%20').replace(/\(/g, '%28').replace(/\)/g, '%29');
+  } catch (e) {
+    return '';
+  }
+};
+
+const link = (text, url) => {
+  const safe = safeMarkdownUrl(url);
+  return safe ? `[${md(text)}](${safe})` : md(text);
+};
 
 const RISK_ICON = { high: '🔴', medium: '🟠', low: '🟢' };
+const RISK_ORDER = { high: 0, medium: 1, low: 2 };
 
 /**
  * result: analyzePullRequest() output (with goals[].draftUpdate filled in)
@@ -82,7 +100,7 @@ export const formatBlastRadius = (result, meta = {}) => {
       out.push('- No one found from incident or Confluence history.');
     }
     for (const d of (notes.ownerDocs || []).slice(0, 2)) {
-      out.push(`- For a second pair of eyes, ask an owner listed in ${d.url ? `[${md(d.title)}](${d.url})` : md(d.title)}.`);
+      out.push(`- For a second pair of eyes, ask an owner listed in ${link(d.title, d.url)}.`);
     }
   }
   out.push('_Suggestions only. Blast Radius never adds reviewers to the pull request._');
@@ -108,6 +126,77 @@ const fmtWhen = (iso) => {
   } catch (e) {
     return d.toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
   }
+};
+
+/**
+ * Formats a grounded portfolio summary of recently analyzed PRs, sorted by
+ * risk (HIGH -> MEDIUM -> LOW), score, and recency.
+ */
+export const formatRecentPrs = (records, { riskLevel = '', limit = 10 } = {}) => {
+  const filter = String(riskLevel || '').trim().toLowerCase();
+  const validFilter = ['high', 'medium', 'low'].includes(filter) ? filter : '';
+  const all = (records || []).filter((r) => r && (r.prUrl || r.prTitle));
+
+  if (!all.length) {
+    return 'No pull requests have been analyzed on this site yet. Open a pull request in Bitbucket with the Blast Radius PR app installed, and it will appear here automatically.';
+  }
+
+  const sorted = [...all]
+    .filter((r) => !validFilter || String(r.riskLevel || '').toLowerCase() === validFilter)
+    .sort(
+      (a, b) =>
+        (RISK_ORDER[String(a.riskLevel || '').toLowerCase()] ?? 3) -
+          (RISK_ORDER[String(b.riskLevel || '').toLowerCase()] ?? 3) ||
+        (b.riskScore || 0) - (a.riskScore || 0) ||
+        Date.parse(b.analyzedAt || 0) - Date.parse(a.analyzedAt || 0)
+    );
+
+  if (!sorted.length) {
+    return `No ${validFilter.toUpperCase()}-risk pull requests found among the ${all.length} analyzed pull request(s).`;
+  }
+
+  const counts = { high: 0, medium: 0, low: 0 };
+  for (const r of sorted) {
+    const lv = String(r.riskLevel || '').toLowerCase();
+    if (counts[lv] !== undefined) counts[lv] += 1;
+  }
+
+  const out = [];
+  out.push(
+    validFilter
+      ? `### Recent ${validFilter.toUpperCase()}-risk pull requests (${sorted.length})`
+      : `### Recent analyzed pull requests (${sorted.length})`
+  );
+  out.push('');
+  if (!validFilter) {
+    out.push(`**Risk breakdown:** 🔴 ${counts.high} high · 🟠 ${counts.medium} medium · 🟢 ${counts.low} low`);
+    out.push('');
+  }
+
+  for (const r of sorted.slice(0, limit)) {
+    const lv = String(r.riskLevel || 'unknown').toLowerCase();
+    const icon = RISK_ICON[lv] || '⚪';
+    const num = r.prId ? `PR #${r.prId}` : 'PR';
+    const label = `${num}: ${r.prTitle || r.prUrl}`;
+    const keys = (r.jiraKeys || []).length ? ` (${md(r.jiraKeys.join(', '))})` : '';
+    const state = r.prState ? ` · ${md(r.prState)}` : '';
+    const incidents = (r.incidents || []).length;
+    const blockers = (r.openBlockers || []).map((b) => b.key).filter(Boolean);
+    const goals = (r.goals || []).map((g) => g.name).filter(Boolean);
+    const bits = [];
+    if (incidents) bits.push(`${incidents} past incident${incidents > 1 ? 's' : ''}`);
+    if (blockers.length) bits.push(`blocked by ${md(blockers.join(', '))}`);
+    if (goals.length) bits.push(`goal: ${md(goals.slice(0, 2).join('; '))}`);
+    out.push(
+      `- ${icon} **${lv.toUpperCase()}** ${link(label, r.prUrl)}${keys}${state}${bits.length ? ` — ${bits.join(' · ')}` : ''}`
+    );
+  }
+  if (sorted.length > limit) {
+    out.push(`_Showing top ${limit} of ${sorted.length} pull requests._`);
+  }
+  out.push('');
+  out.push('_Ask "What is the blast radius of PR <number>?" for full incidents, docs, reviewers, and a draft goal update._');
+  return out.join('\n');
 };
 
 /** Reply when nothing matched. recent: stored records, newest first. */

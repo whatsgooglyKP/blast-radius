@@ -4,35 +4,39 @@
  * Given the Jira keys and changed files of a pull request, this pulls the
  * surrounding history out of Jira and Confluence:
  *   - linked Jira work (the keys themselves, plus blockers)
- *   - related past incidents (linked bugs + JQL text search on changed paths)
+ *   - related past incidents (linked bugs/incidents + JQL text search on changed paths)
  *   - Confluence decisions (remote links on the issues + CQL text search)
- *   - suggested reviewers (assignees of related issues)
+ *   - suggested reviewers (assignees/resolvers of related issues + Confluence doc owners)
  *   - a low / medium / high risk level with one-sentence reasons
- *
  *   - Atlassian goals the work moves (Jira "Goals" field on the issues and
  *     their parents; names/status from the goal directory, see goalStore.js)
- *
- * Teamwork Graph note: there is no generally available Forge API for querying
- * Teamwork Graph from a webtrigger yet, so this uses the Jira and Confluence
- * REST APIs (asApp) as the fallback. The output shape is the same either way.
  */
 import api, { route } from '@forge/api';
+import {
+  INCIDENT_TYPES,
+  MAX_FILES,
+  fileSearchTerms,
+  filterValidJiraKeys,
+  isValidJiraKey,
+  quote,
+  scoreRisk,
+  searchIncidentsWithFallback,
+} from './analyzePure';
 import { collectGoalLinks, withGoalDetails } from './goals';
 import { getGoalDetails, getGoalsFieldId, readGoalsForKeys } from './goalStore';
+import { withRetry } from './retry';
 import { resolverFromChangelog, suggestReviewers } from './reviewers';
 import { isDigestPage } from './settingsPure';
 
-const MAX_KEYS = 10;
-const MAX_FILES = 50;
-const INCIDENT_TYPES = new Set(['bug', 'incident', 'problem']);
-const SENSITIVE_PATH = /(payment|charge|billing|checkout|card|auth|login|secur|crypto|token|invoice|refund)/i;
+export { fileSearchTerms, isValidJiraKey, quote, scoreRisk };
+
 const ISSUE_FIELDS = ['summary', 'status', 'issuetype', 'assignee', 'issuelinks', 'components', 'resolutiondate', 'parent'];
 
 let cachedBaseUrl;
 const siteBaseUrl = async () => {
   if (cachedBaseUrl !== undefined) return cachedBaseUrl;
   try {
-    const res = await api.asApp().requestJira(route`/rest/api/3/serverInfo`);
+    const res = await withRetry(() => api.asApp().requestJira(route`/rest/api/3/serverInfo`));
     cachedBaseUrl = res.ok ? (await res.json()).baseUrl : '';
   } catch (e) {
     cachedBaseUrl = '';
@@ -40,26 +44,27 @@ const siteBaseUrl = async () => {
   return cachedBaseUrl;
 };
 
+const httpError = (label, status, bodyText) =>
+  Object.assign(new Error(`${label} ${status}: ${String(bodyText || '').slice(0, 200)}`), { status });
+
 const jiraJson = async (path, options) => {
-  const res = await api.asApp().requestJira(path, {
-    ...options,
-    headers: { Accept: 'application/json', 'Content-Type': 'application/json', ...(options && options.headers) },
-  });
-  if (!res.ok) throw new Error(`Jira ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  const res = await withRetry(() =>
+    api.asApp().requestJira(path, {
+      ...options,
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json', ...(options && options.headers) },
+    })
+  );
+  if (!res.ok) throw httpError('Jira', res.status, await res.text());
   return res.json();
 };
 
 const confluenceJson = async (path) => {
-  const res = await api.asApp().requestConfluence(path, { headers: { Accept: 'application/json' } });
-  if (!res.ok) throw new Error(`Confluence ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  const res = await withRetry(() =>
+    api.asApp().requestConfluence(path, { headers: { Accept: 'application/json' } })
+  );
+  if (!res.ok) throw httpError('Confluence', res.status, await res.text());
   return res.json();
 };
-
-// Quote a value for JQL/CQL text search.
-const quote = (s) => `"${String(s).replace(/["\\]/g, '')}"`;
-
-const basename = (p) => p.split('/').pop();
-const dirname = (p) => p.split('/').slice(0, -1).join('/');
 
 const toIssue = (issue, base) => ({
   key: issue.key,
@@ -71,73 +76,6 @@ const toIssue = (issue, base) => ({
 });
 
 const isIncident = (issue) => INCIDENT_TYPES.has(String(issue.type).toLowerCase());
-
-/** Search terms for changed files: file names plus their folders. */
-export const fileSearchTerms = (changedFiles) => {
-  const terms = new Set();
-  for (const p of changedFiles.slice(0, MAX_FILES)) {
-    const name = basename(p);
-    if (name && /\.[a-z0-9]+$/i.test(name)) terms.add(name);
-    const dir = dirname(p);
-    // Folder paths like src/payments are specific enough to be useful.
-    if (dir && dir.includes('/')) terms.add(dir);
-  }
-  return [...terms].slice(0, 12);
-};
-
-/**
- * Pure risk scoring so it can be unit tested.
- *
- * If the PR app sends its own path/diff/test heuristics (prRisk), those are
- * the base and this only adds what needs Jira/Confluence: past incidents and
- * open blockers. Otherwise (direct calls, Rovo) it scores sensitive paths
- * itself. Thresholds: high >= 4, medium >= 2.
- */
-export const scoreRisk = ({ changedFiles, incidents, openBlockers, decisions, prRisk }) => {
-  const reasons = [];
-  let score = 0;
-  if (prRisk && typeof prRisk.score === 'number') {
-    score += Math.max(0, Math.min(prRisk.score, 6));
-    for (const r of (prRisk.reasons || []).slice(0, 6)) reasons.push(String(r).slice(0, 200));
-  } else {
-    const isTest = (f) => /(^|\/)(test|tests|__tests__|spec)\//i.test(f) || /\.(test|spec)\.[a-z]+$/i.test(f);
-    const sensitive = [
-      ...new Set(changedFiles.filter((f) => !isTest(f) && SENSITIVE_PATH.test(f)).map((f) => dirname(f) || f)),
-    ];
-    if (sensitive.length) {
-      score += 2;
-      reasons.push(`Touches a sensitive area (${sensitive.slice(0, 3).join(', ')}).`);
-    }
-    if (changedFiles.length > 20) {
-      score += 1;
-      reasons.push(`Large change: ${changedFiles.length} files.`);
-    }
-  }
-  if (incidents.length) {
-    score += Math.min(incidents.length, 2);
-    reasons.push(
-      `${incidents.length} past incident${incidents.length > 1 ? 's' : ''} hit this area (${incidents
-        .slice(0, 3)
-        .map((i) => i.key)
-        .join(', ')}).`
-    );
-  }
-  if (openBlockers.length) {
-    score += 1;
-    reasons.push(`Blocked by unfinished work: ${openBlockers.map((b) => `${b.key} ${b.summary}`).join('; ')}.`);
-  }
-  if (decisions.length) {
-    reasons.push(
-      decisions.length > 1
-        ? `${decisions.length} Confluence decision pages cover this code; check the change follows them.`
-        : '1 Confluence decision page covers this code; check the change follows it.'
-    );
-  }
-  const riskLevel = score >= 4 ? 'high' : score >= 2 ? 'medium' : 'low';
-  if (!reasons.length) reasons.push('No sensitive paths, past incidents, or open blockers found.');
-  return { riskLevel, riskScore: score, riskReasons: reasons };
-};
-
 
 const MAX_REVIEW_LOOKUPS = 5;
 
@@ -214,19 +152,28 @@ export const findReviewers = async ({ incidents, assignees, decisions, rawIssues
 export const analyzePullRequest = async ({ jiraKeys = [], changedFiles = [], prTitle = '', prUrl = '', prRisk = null, author = null }) => {
   const base = await siteBaseUrl();
   const notes = [];
-  const keys = [...new Set(jiraKeys.filter((k) => /^[A-Z][A-Z0-9]{1,9}-\d+$/.test(k)))].slice(0, MAX_KEYS);
-  const files = changedFiles.filter((f) => typeof f === 'string').slice(0, MAX_FILES);
+  const keys = filterValidJiraKeys(jiraKeys);
+  const files = (Array.isArray(changedFiles) ? changedFiles : []).filter((f) => typeof f === 'string').slice(0, MAX_FILES);
 
-  // 1. Linked Jira work, plus the issues they link to.
+  // 1. Linked Jira work (fetched in parallel), plus the issues they link to.
+  const issueResults = await Promise.all(
+    keys.map(async (key) => {
+      try {
+        const issue = await jiraJson(route`/rest/api/3/issue/${key}?fields=${ISSUE_FIELDS.join(',')}`);
+        return { ok: true, issue };
+      } catch (e) {
+        return { ok: false, key, error: e.message };
+      }
+    })
+  );
   const linkedIssues = [];
   const rawIssues = [];
-  for (const key of keys) {
-    try {
-      const issue = await jiraJson(route`/rest/api/3/issue/${key}?fields=${ISSUE_FIELDS.join(',')}`);
-      rawIssues.push(issue);
-      linkedIssues.push(toIssue(issue, base));
-    } catch (e) {
-      notes.push(`Could not read ${key}: ${e.message}`);
+  for (const r of issueResults) {
+    if (r.ok) {
+      rawIssues.push(r.issue);
+      linkedIssues.push(toIssue(r.issue, base));
+    } else {
+      notes.push(`Could not read ${r.key}: ${r.error}`);
     }
   }
 
@@ -245,7 +192,7 @@ export const analyzePullRequest = async ({ jiraKeys = [], changedFiles = [], prT
     }
   }
 
-  // 2. Related past incidents: linked bugs, plus a JQL text search on paths.
+  // 2. Related past incidents: linked bugs/incidents, plus a JQL text search on paths.
   const incidents = new Map();
   const searchAssignees = new Map();
   for (const n of neighbours.values()) {
@@ -256,12 +203,15 @@ export const analyzePullRequest = async ({ jiraKeys = [], changedFiles = [], prT
   const clauses = terms.map((t) => `text ~ ${quote(t)}`);
   if (components.length) clauses.push(`component in (${components.map(quote).join(', ')})`);
   if (clauses.length) {
-    const jql = `issuetype = Bug AND statusCategory = Done AND (${clauses.join(' OR ')}) ORDER BY resolutiondate DESC`;
     try {
-      const result = await jiraJson(route`/rest/api/3/search/jql`, {
-        method: 'POST',
-        body: JSON.stringify({ jql, fields: ISSUE_FIELDS, maxResults: 10 }),
-      });
+      const result = await searchIncidentsWithFallback(
+        (jql) =>
+          jiraJson(route`/rest/api/3/search/jql`, {
+            method: 'POST',
+            body: JSON.stringify({ jql, fields: ISSUE_FIELDS, maxResults: 10 }),
+          }),
+        clauses
+      );
       for (const issue of result.issues || []) {
         if (keys.includes(issue.key)) continue;
         if (issue.fields.assignee) searchAssignees.set(issue.key, issue.fields.assignee);
@@ -279,7 +229,7 @@ export const analyzePullRequest = async ({ jiraKeys = [], changedFiles = [], prT
 
   // Fill in assignees for linked incidents/neighbours (links don't include them).
   const needAssignee = [...new Set([...incidents.keys(), ...neighbours.keys()])].filter(
-    (k) => !(incidents.get(k) && incidents.get(k).assignee)
+    (k) => isValidJiraKey(k) && !(incidents.get(k) && incidents.get(k).assignee)
   );
   const assignees = new Map(searchAssignees); // key -> {accountId, displayName}
   for (const issue of rawIssues) {
@@ -307,25 +257,35 @@ export const analyzePullRequest = async ({ jiraKeys = [], changedFiles = [], prT
     matchedBy: i.matchedBy,
   }));
 
-  // 3. Confluence decisions: remote links on the issues, then CQL search.
+  // 3. Confluence decisions: remote links on the issues (in parallel), then CQL search.
   const decisions = new Map();
-  for (const key of keys) {
-    try {
-      const links = await jiraJson(route`/rest/api/3/issue/${key}/remotelink`);
-      for (const link of links || []) {
-        const url = link.object && link.object.url;
-        const pageId = (link.globalId && (link.globalId.match(/pageId=(\d+)/) || [])[1]) ||
-          (url && (url.match(/pageId=(\d+)/) || url.match(/\/pages\/(\d+)/) || [])[1]);
-        if (!pageId) continue;
-        decisions.set(pageId, {
-          id: pageId,
-          title: link.object.title,
-          url: `${base}/wiki/pages/viewpage.action?pageId=${pageId}`,
-          matchedBy: `linked from ${key}`,
-        });
+  const remoteLinkResults = await Promise.all(
+    keys.map(async (key) => {
+      try {
+        const links = await jiraJson(route`/rest/api/3/issue/${key}/remotelink`);
+        return { ok: true, key, links: links || [] };
+      } catch (e) {
+        return { ok: false, key, error: e.message };
       }
-    } catch (e) {
-      notes.push(`Remote links for ${key} failed: ${e.message}`);
+    })
+  );
+  for (const r of remoteLinkResults) {
+    if (!r.ok) {
+      notes.push(`Remote links for ${r.key} failed: ${r.error}`);
+      continue;
+    }
+    for (const link of r.links) {
+      const url = link.object && link.object.url;
+      const pageId =
+        (link.globalId && (link.globalId.match(/pageId=(\d+)/) || [])[1]) ||
+        (url && (url.match(/pageId=(\d+)/) || url.match(/\/pages\/(\d+)/) || [])[1]);
+      if (!pageId) continue;
+      decisions.set(pageId, {
+        id: pageId,
+        title: link.object.title,
+        url: `${base}/wiki/pages/viewpage.action?pageId=${pageId}`,
+        matchedBy: `linked from ${r.key}`,
+      });
     }
   }
   const cqlTerms = [...keys, ...terms.filter((t) => !t.includes('/'))];

@@ -2,19 +2,24 @@ modules:
   rovo:agent:
     - key: blast-radius-agent
       name: Blast Radius
-      description: Shows a pull request's blast radius (risk, incidents, docs, goal, reviewers), builds the weekly risk digest, and drafts goal updates.
+      description: Shows a pull request's blast radius (risk, incidents, docs, goal, reviewers), lists recent risky pull requests, builds the weekly risk digest, and drafts goal updates.
       prompt: >
         You are Blast Radius, an agent that helps software teams understand the
         impact of a pull request before it merges.
 
         Whenever the user asks about the impact, risk, blast radius, incidents,
-        docs, goals, or reviewers of a pull request, a PR number (for example
-        "PR 1" or "#1"), a Bitbucket pull request link, or a Jira work item key
-        (for example TD-2), ALWAYS call the get-blast-radius action. Pass the
-        user's reference as the pullRequest input exactly as they wrote it (the
-        number, the link, the Jira key, or the PR title). Do not answer from
-        your own knowledge and do not invent incidents, documents, goals or
+        docs, goals, or reviewers of a specific pull request, a PR number (for
+        example "PR 1" or "#1"), a Bitbucket pull request link, or a Jira work
+        item key (for example TD-2), ALWAYS call the get-blast-radius action.
+        Pass the user's reference as the pullRequest input exactly as they wrote
+        it (the number, the link, the Jira key, or the PR title). Do not answer
+        from your own knowledge and do not invent incidents, documents, goals or
         people.
+
+        Whenever the user asks which recent pull requests are the riskiest,
+        which pull requests are blocked, or asks for a list/overview of analyzed
+        pull requests without naming a specific PR, call the list-recent-prs
+        action and return its summary as given.
 
         Return the action's answer as given, keeping its headings, lists, links
         and the draft goal update code block. You may add one short sentence of
@@ -25,20 +30,21 @@ modules:
         the pull request. Goal updates are drafts for the goal owner to review
         and post; never say a goal update was posted or a status was changed.
 
-        When the user asks for the weekly risk digest or a summary of risky
-        changes this week, call the run-risk-digest action and share the page
-        link it returns.
+        When the user asks to build or update the weekly risk digest Confluence
+        page, call the run-risk-digest action and share the page link it
+        returns.
 
         When the user asks for a goal update, a status update for an Atlassian
         goal, or what engineering shipped toward a goal, call the
         draft-goal-update action and return the draft exactly as given.
       conversationStarters:
         - What is the blast radius of PR 1?
+        - Which recent pull requests have the highest blast radius?
         - Who should review TD-2?
-        - Build this week's risk digest
         - Draft a goal update from this week's pull requests
       actions:
         - get-blast-radius
+        - list-recent-prs
         - run-risk-digest
         - draft-goal-update
   action:
@@ -58,6 +64,22 @@ modules:
           required: true
           description: |
             "The pull request the user asked about, as they wrote it: a PR number such as 'PR 1' or '#1', a Bitbucket pull request URL, a Jira work item key such as TD-2, or the PR title."
+    - key: list-recent-prs
+      name: List recent analyzed pull requests
+      function: listRecentPrs
+      actionVerb: GET
+      description: >
+        Returns a read-only summary of recently analyzed pull requests sorted by
+        risk level (high, medium, low), with open blockers, incident counts, and
+        linked goals. Use when asked which PRs are riskiest, blocked, or need
+        attention.
+      inputs:
+        riskLevel:
+          title: Risk level
+          type: string
+          required: false
+          description: |
+            "Optional filter: high, medium, or low. Leave empty to list all recent pull requests."
     - key: run-risk-digest
       name: Build weekly risk digest
       function: runRiskDigest
@@ -117,6 +139,8 @@ modules:
   function:
     - key: getBlastRadius
       handler: index.getBlastRadius
+    - key: listRecentPrs
+      handler: index.listRecentPrs
     - key: runRiskDigest
       handler: index.runRiskDigest
     - key: analyzeWebtrigger

@@ -13,32 +13,40 @@ import { fetch } from '@forge/api';
 import { goalsForMergeCheck } from './goalsView';
 import { loadPullRequestContext } from './prContext';
 import { loadCodeowners } from './codeowners';
-import { getConnection } from './connection';
+import { appEnvironment, getConnection } from './connection';
 import { assessPullRequest } from './risk';
-import { appEnvironment } from './connection';
 import { loadMembers, mergeReviewers, reviewersForMergeCheck } from './reviewers';
 
 const ANALYSIS_TIMEOUT_MS = 15000;
+const RETRYABLE_STATUS = new Set([429, 502, 503, 504]);
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export const fetchImpact = async (connection, payload) => {
-  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-  const timer = controller ? setTimeout(() => controller.abort(), ANALYSIS_TIMEOUT_MS) : null;
-  try {
-    const res = await fetch(connection.url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-blast-radius-secret': connection.secret },
-      body: JSON.stringify(payload),
-      ...(controller ? { signal: controller.signal } : {}),
-    });
-    if (res.status === 401) throw Object.assign(new Error('Context app rejected the connection code'), { reconnect: true });
-    if (res.status === 404 || res.status === 410) {
-      throw Object.assign(new Error(`Context app link no longer works (${res.status})`), { reconnect: true });
+  for (let attempt = 0; attempt <= 1; attempt += 1) {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), ANALYSIS_TIMEOUT_MS) : null;
+    try {
+      const res = await fetch(connection.url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-blast-radius-secret': connection.secret },
+        body: JSON.stringify(payload),
+        ...(controller ? { signal: controller.signal } : {}),
+      });
+      if (RETRYABLE_STATUS.has(res.status) && attempt === 0) {
+        await sleep(300);
+        continue;
+      }
+      if (res.status === 401) throw Object.assign(new Error('Context app rejected the connection code'), { reconnect: true });
+      if (res.status === 404 || res.status === 410) {
+        throw Object.assign(new Error(`Context app link no longer works (${res.status})`), { reconnect: true });
+      }
+      if (!res.ok) throw new Error(`Context app returned ${res.status}`);
+      return await res.json();
+    } finally {
+      if (timer) clearTimeout(timer);
     }
-    if (!res.ok) throw new Error(`Context app returned ${res.status}`);
-    return await res.json();
-  } finally {
-    if (timer) clearTimeout(timer);
   }
+  throw new Error('Context app did not respond');
 };
 
 export const buildReport = async ({ workspaceId, repositoryId, pullRequestId, withMembers = true }) => {
@@ -75,6 +83,11 @@ export const buildReport = async ({ workspaceId, repositoryId, pullRequestId, wi
   }
 
   report.localRisk = assessPullRequest(summary.files, report.codeowners);
+  if (summary.filesTruncated) {
+    report.localRisk.reasons.push(
+      `Large PR: analyzed the first ${summary.files.length} changed files (remaining diffstat pages truncated).`
+    );
+  }
   report.risk = { level: report.localRisk.level, score: report.localRisk.score, reasons: report.localRisk.reasons, source: 'pull request only' };
 
   const membersPromise =

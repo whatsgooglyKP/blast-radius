@@ -2,7 +2,7 @@ import { runDigest } from './lib/digest';
 
 export { analyzeWebtrigger, askWebtrigger, digestWebtrigger, goalDetailsWebtrigger } from './webtrigger';
 export { draftGoalUpdateAction } from './goalAction';
-export { getBlastRadius } from './prAction';
+export { getBlastRadius, listRecentPrs } from './prAction';
 export { weeklyDigest } from './scheduled';
 export { adminHandler } from './resolvers/admin';
 

@@ -132,7 +132,7 @@ const App = () => {
       )}
 
       <Text>
-        <Strong>Branch:</Strong> {summary.sourceBranch} → {summary.destinationBranch} · {summary.files.length} file(s)
+        <Strong>Branch:</Strong> {summary.sourceBranch} → {summary.destinationBranch} · {summary.files.length}{summary.filesTruncated ? '+' : ''} file(s)
         changed (+{added} / -{removed}) across {summary.commits.length} commit(s)
       </Text>
 

@@ -1,15 +1,18 @@
 /**
- * Rovo action "get-blast-radius": full impact analysis for a pull request the
- * user names in chat ("PR 1", a Bitbucket link, a Jira key, or title words).
+ * Rovo actions:
+ *   - "get-blast-radius": full impact analysis for a pull request the user
+ *     names in chat ("PR 1", a Bitbucket link, a Jira key, or title words).
+ *   - "list-recent-prs": read-only portfolio summary of recently analyzed PRs
+ *     sorted by risk, blockers, incident count, and linked goals.
  *
- * The Context app has no Bitbucket access, so it finds the pull request in
+ * The Context app has no Bitbucket access, so it finds pull requests in
  * the analyses the Bitbucket PR app stored through the analyze webtrigger
  * (changed files + PR-only risk), then re-runs the Jira/Confluence analysis
  * so incidents, docs, goals and reviewers are current. With nothing stored,
- * it falls back to a Jira-key-only analysis.
+ * get-blast-radius falls back to a Jira-key-only analysis.
  */
 import { analyzePullRequest } from './lib/analyze';
-import { formatBlastRadius, formatNotFound } from './lib/answer';
+import { formatBlastRadius, formatNotFound, formatRecentPrs } from './lib/answer';
 import { draftGoalUpdate } from './lib/goals';
 import { findRecords, parsePrQuery } from './lib/prLookup';
 import { listAnalyses } from './lib/store';
@@ -76,5 +79,17 @@ export async function getBlastRadius(payload) {
   } catch (e) {
     console.error('Rovo blast radius failed:', e.message);
     return `Blast Radius couldn't finish the analysis just now (${e.message}). Try again in a moment.`;
+  }
+}
+
+export async function listRecentPrs(payload) {
+  try {
+    const records = (await listAnalyses()).map((e) => e.value);
+    const riskLevel = payload && payload.riskLevel ? String(payload.riskLevel).trim() : '';
+    console.log(`Rovo list recent PRs: total=${records.length} filter=${riskLevel || 'all'}`);
+    return formatRecentPrs(records, { riskLevel });
+  } catch (e) {
+    console.error('Rovo list recent PRs failed:', e.message);
+    return `Blast Radius couldn't list recent pull requests just now (${e.message}). Try again in a moment.`;
   }
 }

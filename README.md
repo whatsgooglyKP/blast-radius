@@ -74,7 +74,7 @@ Context app  blast-radius  (Jira + Confluence site)   App ID c9f33e49-92bf-4dcb-
   |- webtrigger x4        analyze-pull-request, run-risk-digest-now, sync-goal-details, ask-blast-radius
   |- jira:adminPage       environment, connection code, digest space, Build digest now, goal sync
   |- scheduledTrigger     weekly digest
-  |- rovo:agent + action  Blast Radius agent: get-blast-radius, run-risk-digest, draft-goal-update
+  |- rovo:agent + action  Blast Radius agent: get-blast-radius, list-recent-prs, run-risk-digest, draft-goal-update
   |
   |- Jira REST      work items, links, JQL incident search, Goals field
   |- Confluence     CQL search, digest page
@@ -106,6 +106,9 @@ How it reads goals, and the limits:
 ## Repository layout
 
 ```text
+.github/workflows/    GitHub Actions CI (tests + lint)
+SECURITY.md           Security architecture and reporting
+LICENSE               MIT License
 apps/jira-rovo/       Context app (Jira, Confluence, Rovo)
 apps/bitbucket-pr/    PR app (Bitbucket panel, merge check, settings)
 demo-seed/            Sample payments service and PR used in the demo
@@ -116,8 +119,8 @@ docs/
   DEVPOST_SUBMISSION.md Devpost field draft
   VIDEO_SCRIPT.md       Demo video narration script
   SPEC.md               Product and technical spec
-  PRIVACY.md            Privacy policy draft
-  SUPPORT.md            Support page draft
+  PRIVACY.md            Privacy policy
+  SUPPORT.md            Support guide
   MARKETPLACE.md        Marketplace readiness notes (optional bonus)
 ```
 
@@ -149,8 +152,9 @@ Judges installing from the installation links should follow [docs/TESTING.md](do
 ## Tests
 
 ```bash
-cd apps/jira-rovo && npm test      # 23 tests: goals and drafts, reviewers, PR lookup, Rovo answer, digest settings
-cd apps/bitbucket-pr && npm test   # 9 tests: goal formatting, reviewer merging, connection code and environment check
+cd apps/jira-rovo && npm test      # 48 tests: goals, reviewers, PR lookup, Rovo actions, retry/backoff, JQL/XSS hardening, digest
+cd apps/bitbucket-pr && npm test   # 24 tests: PR risk scoring, CODEOWNERS, Jira key filtering, reviewers, connection code, settings
+cd apps/bitbucket-pr && npm run lint
 ```
 
 ## Known limitations
@@ -163,4 +167,4 @@ cd apps/bitbucket-pr && npm test   # 9 tests: goal formatting, reviewer merging,
 
 ## License
 
-No license file yet.
+MIT License — see [LICENSE](LICENSE).

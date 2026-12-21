@@ -4,30 +4,26 @@
  * merge check, so both surfaces always agree on what was detected.
  */
 import api, { route } from '@forge/api';
+import { extractJiraKeys } from './jiraKeys';
 
-// Jira keys look like PAY-142: an uppercase project key, a dash, a number.
-const JIRA_KEY_PATTERN = /\b[A-Z][A-Z0-9]{1,9}-\d+\b/g;
+export { extractJiraKeys };
 
-/**
- * Returns the unique Jira keys found in any of the given strings, in the
- * order they first appear.
- */
-export const extractJiraKeys = (...texts) => {
-  const seen = new Set();
-  for (const text of texts) {
-    if (!text) continue;
-    for (const match of String(text).match(JIRA_KEY_PATTERN) || []) {
-      seen.add(match);
-    }
-  }
-  return [...seen];
-};
+const RETRYABLE_STATUS = new Set([429, 502, 503, 504]);
+const MAX_DIFFSTAT_PAGES = 3;
+const DIFFSTAT_PAGE_LEN = 100;
 
-// Small wrapper so every Bitbucket call fails loudly with its status code.
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Small wrapper with bounded retry on transient 429/5xx responses.
 const getJson = async (path) => {
-  const response = await api.asApp().requestBitbucket(path, {
-    headers: { Accept: 'application/json' },
-  });
+  let response;
+  for (let attempt = 0; attempt <= 2; attempt += 1) {
+    response = await api.asApp().requestBitbucket(path, {
+      headers: { Accept: 'application/json' },
+    });
+    if (!RETRYABLE_STATUS.has(response.status) || attempt === 2) break;
+    await sleep(250 * 2 ** attempt);
+  }
   if (!response.ok) {
     throw new Error(`Bitbucket API ${response.status} for ${path}`);
   }
@@ -35,9 +31,10 @@ const getJson = async (path) => {
 };
 
 /**
- * Loads the pull request plus its commits and diffstat, and returns a compact
- * summary object. Workspace and repository are Bitbucket UUIDs (with braces),
- * exactly as Forge passes them in the extension context or event payload.
+ * Loads the pull request plus its commits and diffstat (up to 3 pages / 300
+ * files), and returns a compact summary object. Workspace and repository are
+ * Bitbucket UUIDs (with braces), exactly as Forge passes them in the extension
+ * context or event payload.
  */
 export const loadPullRequestContext = async ({ workspaceId, repositoryId, pullRequestId }) => {
   const base = route`/2.0/repositories/${workspaceId}/${repositoryId}/pullrequests/${pullRequestId}`;
@@ -46,6 +43,7 @@ export const loadPullRequestContext = async ({ workspaceId, repositoryId, pullRe
   // Commits and changed files are best effort: a failure here should not hide
   // the panel, so we fall back to empty lists and log the reason.
   let commits = [];
+  let commitsTruncated = false;
   try {
     const page = await getJson(
       route`/2.0/repositories/${workspaceId}/${repositoryId}/pullrequests/${pullRequestId}/commits?pagelen=${50}`
@@ -54,21 +52,32 @@ export const loadPullRequestContext = async ({ workspaceId, repositoryId, pullRe
       hash: (c.hash || '').slice(0, 7),
       message: (c.message || '').split('\n')[0],
     }));
+    commitsTruncated = Boolean(page.next);
   } catch (error) {
     console.warn('Could not load commits:', error.message);
   }
 
-  let files = [];
+  const files = [];
+  let filesTruncated = false;
   try {
-    const page = await getJson(
-      route`/2.0/repositories/${workspaceId}/${repositoryId}/pullrequests/${pullRequestId}/diffstat?pagelen=${100}`
-    );
-    files = (page.values || []).map((d) => ({
-      path: (d.new && d.new.path) || (d.old && d.old.path) || 'unknown',
-      status: d.status,
-      linesAdded: d.lines_added || 0,
-      linesRemoved: d.lines_removed || 0,
-    }));
+    for (let pageNum = 1; pageNum <= MAX_DIFFSTAT_PAGES; pageNum += 1) {
+      const page = await getJson(
+        route`/2.0/repositories/${workspaceId}/${repositoryId}/pullrequests/${pullRequestId}/diffstat?pagelen=${DIFFSTAT_PAGE_LEN}&page=${pageNum}`
+      );
+      for (const d of page.values || []) {
+        files.push({
+          path: (d.new && d.new.path) || (d.old && d.old.path) || 'unknown',
+          status: d.status,
+          linesAdded: d.lines_added || 0,
+          linesRemoved: d.lines_removed || 0,
+        });
+      }
+      if (!page.next) {
+        filesTruncated = false;
+        break;
+      }
+      filesTruncated = pageNum === MAX_DIFFSTAT_PAGES;
+    }
   } catch (error) {
     console.warn('Could not load diffstat:', error.message);
   }
@@ -98,7 +107,9 @@ export const loadPullRequestContext = async ({ workspaceId, repositoryId, pullRe
     sourceBranch,
     destinationBranch,
     commits,
+    commitsTruncated,
     files,
+    filesTruncated,
     jiraKeys,
   };
 };

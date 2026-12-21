@@ -1,4 +1,4 @@
-# Blast Radius support (draft)
+# Blast Radius Support
 
 - Email: KP@kevinpinard.studio
 - Response time: within 2 business days (ET).
