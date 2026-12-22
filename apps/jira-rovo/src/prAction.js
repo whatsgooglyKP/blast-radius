@@ -13,6 +13,7 @@
  */
 import { analyzePullRequest } from './lib/analyze';
 import { formatBlastRadius, formatNotFound, formatRecentPrs } from './lib/answer';
+import { formatReviewerBrief, releaseReadiness } from './lib/portfolio';
 import { draftGoalUpdate } from './lib/goals';
 import { findRecords, parsePrQuery } from './lib/prLookup';
 import { listAnalyses } from './lib/store';
@@ -91,5 +92,75 @@ export async function listRecentPrs(payload) {
   } catch (e) {
     console.error('Rovo list recent PRs failed:', e.message);
     return `Blast Radius couldn't list recent pull requests just now (${e.message}). Try again in a moment.`;
+  }
+}
+
+const inputText = (payload, ...names) => {
+  if (!payload) return '';
+  for (const n of names) {
+    if (payload[n] != null && String(payload[n]).trim()) return String(payload[n]).trim();
+  }
+  return '';
+};
+
+/** Rovo action "check-release-readiness": GO / CAUTION / HOLD brief for a scope. */
+export async function checkReleaseReadiness(payload) {
+  try {
+    const records = (await listAnalyses()).map((e) => e.value);
+    const scope = inputText(payload, 'scope', 'query');
+    console.log(`Rovo release readiness: records=${records.length} scoped=${scope ? 'yes' : 'all'}`);
+    return releaseReadiness(records, scope);
+  } catch (e) {
+    console.error('Rovo release readiness failed:', e.message);
+    return `Blast Radius couldn't check release readiness just now (${e.message}). Try again in a moment.`;
+  }
+}
+
+/** Rovo action "suggest-reviewers": ranked reviewer brief with evidence for one PR. */
+export async function suggestReviewersAction(payload) {
+  const query = inputText(payload, 'prRef', 'pullRequest', 'query');
+  if (!query) return ASK;
+  try {
+    let records = [];
+    try {
+      records = (await listAnalyses()).map((e) => e.value);
+    } catch (e) {
+      console.warn('Could not list stored analyses:', e.message);
+    }
+    const q = parsePrQuery(query);
+    const { matches } = findRecords(records, q);
+    const record = matches[0] || null;
+    let input = null;
+    if (record) {
+      input = {
+        jiraKeys: record.jiraKeys || [],
+        changedFiles: record.changedFiles || [],
+        prTitle: record.prTitle || '',
+        prUrl: record.prUrl || '',
+        prRisk: record.prRisk || null,
+        author: record.author || null,
+      };
+    } else if (q.jiraKeys.length) {
+      input = { jiraKeys: q.jiraKeys, changedFiles: [], prTitle: q.jiraKeys.join(', '), prUrl: '' };
+    } else {
+      return formatNotFound(query, [...records].sort((a, b) => Date.parse(b.analyzedAt || 0) - Date.parse(a.analyzedAt || 0)));
+    }
+    // Re-run the Jira/Confluence analysis so reviewer evidence is current.
+    let reviewers = record ? record.reviewers || [] : [];
+    try {
+      const result = await analyzePullRequest(input);
+      if (!record && !result.linkedIssues.length) {
+        return `I couldn't read ${q.jiraKeys.join(', ')} in Jira, and no analyzed pull request mentions it. Check the key, or open the pull request in Bitbucket once so Blast Radius can analyze it.`;
+      }
+      reviewers = result.suggestedReviewers || reviewers;
+    } catch (e) {
+      console.warn('Reviewer refresh failed, using stored reviewers:', e.message);
+    }
+    const base = record || { prTitle: `Jira work ${q.jiraKeys.join(', ')}`, prUrl: '', jiraKeys: q.jiraKeys, riskLevel: null };
+    console.log(`Rovo suggest reviewers: matched=${record ? 'stored' : 'jira'} reviewers=${reviewers.length}`);
+    return formatReviewerBrief(base, { reviewers, matches: Math.max(1, matches.length) });
+  } catch (e) {
+    console.error('Rovo suggest reviewers failed:', e.message);
+    return `Blast Radius couldn't suggest reviewers just now (${e.message}). Try again in a moment.`;
   }
 }

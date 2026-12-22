@@ -15,6 +15,7 @@ import { loadPullRequestContext } from './prContext';
 import { loadCodeowners } from './codeowners';
 import { appEnvironment, getConnection } from './connection';
 import { assessPullRequest } from './risk';
+import { buildReviewBrief, buildRiskBreakdown } from './riskBreakdown';
 import { loadMembers, mergeReviewers, reviewersForMergeCheck } from './reviewers';
 
 const ANALYSIS_TIMEOUT_MS = 15000;
@@ -136,6 +137,14 @@ export const buildReport = async ({ workspaceId, repositoryId, pullRequestId, wi
   });
   report.reviewers = merged.reviewers;
   report.authorOnly = merged.authorOnly;
+  report.riskBreakdown = buildRiskBreakdown({ localRisk: report.localRisk, summary, impact: report.impact });
+  report.reviewBrief = buildReviewBrief({
+    summary,
+    risk: report.risk,
+    breakdown: report.riskBreakdown,
+    impact: report.impact,
+    reviewers: report.reviewers,
+  });
   return report;
 };
 

@@ -22,8 +22,12 @@ Built by Kevin Pinard for [Atlassian Codegeist 2026](https://codegeist2026.devpo
 | **Goals this PR moves** | PR panel, merge check | The Atlassian goal linked to the Jira work or its epic, with status, target date, and a **draft** goal update (never posted) |
 | Blast Radius review | Merge check | Informational custom merge check on push and merge; never blocks |
 | Weekly risk digest | Confluence | Weekly page of analyzed PRs, riskiest changes, incidents, decisions, and goals moved |
-| **Rovo agent** | Rovo chat | "What's the blast radius of PR 1?" (or a PR link, or a Jira key) returns risk and why, past incidents, docs, the goal with a draft update, and suggested reviewers. Also builds the digest and drafts goal updates |
+| **Rovo agent** | Rovo chat | "What's the blast radius of PR 1?" (or a PR link, or a Jira key) returns risk and why, past incidents, docs, the goal with a draft update, and suggested reviewers. Also builds the digest and drafts goal updates. Six actions: `get-blast-radius`, `list-recent-prs`, `check-release-readiness` (GO / CAUTION / HOLD brief), `suggest-reviewers` (ranked reviewers with evidence), `run-risk-digest`, `draft-goal-update` |
 | Admin page | Jira settings → Apps | Environment banner, connection code, digest space picker, Build digest now, goal details that sync automatically on open |
+| **Command Center** | Jira settings → Apps | Health & diagnostics (cached PRs, HIGH/MEDIUM/LOW counts, open and blocked PRs, last analysis, digest space readiness), a recent pull request risk list, and a **risk policy** (sensitive path patterns and wide-change threshold) that drives live risk scoring |
+| **Jira issue panel** | Jira work item | Every analyzed pull request that touches the work item (linked work, parent epic, related work, blocker, or past incident), with risk and reasons, incidents, blockers, Confluence decisions, suggested reviewers, and goals |
+| **Risk score breakdown** | PR panel | Itemized 0–100 score with weighted factors (+35 past incidents, +30 open blocker, +15 sensitive path, +10 decisions to check, diff size, tests) behind the risk badge |
+| **Copyable review summary** | PR panel | One click shows a copy-ready Markdown review summary, including the draft goal update, for a pull request comment (nothing is posted) |
 | Zero-setup mode | PR panel | Works right after install, before Jira is connected, using PR-only risk and CODEOWNERS |
 
 ## Screenshots
@@ -72,9 +76,11 @@ PR app  blast-radius-pr  (Bitbucket workspace)        App ID e4e6dcf9-385f-45ec-
   v
 Context app  blast-radius  (Jira + Confluence site)   App ID c9f33e49-92bf-4dcb-a7b2-ef45dafe7591
   |- webtrigger x4        analyze-pull-request, run-risk-digest-now, sync-goal-details, ask-blast-radius
-  |- jira:adminPage       environment, connection code, digest space, Build digest now, goal sync
+  |- jira:adminPage       Command Center: health, recent PR risk, connection code, digest, goals, risk policy
+  |- jira:issuePanel      Blast Radius on a Jira work item: analyzed PRs that touch it
   |- scheduledTrigger     weekly digest
-  |- rovo:agent + action  Blast Radius agent: get-blast-radius, list-recent-prs, run-risk-digest, draft-goal-update
+  |- rovo:agent + action  Blast Radius agent: get-blast-radius, list-recent-prs, check-release-readiness,
+                                              suggest-reviewers, run-risk-digest, draft-goal-update
   |
   |- Jira REST      work items, links, JQL incident search, Goals field
   |- Confluence     CQL search, digest page
@@ -152,8 +158,8 @@ Judges installing from the installation links should follow [docs/TESTING.md](do
 ## Tests
 
 ```bash
-cd apps/jira-rovo && npm test      # 48 tests: goals, reviewers, PR lookup, Rovo actions, retry/backoff, JQL/XSS hardening, digest
-cd apps/bitbucket-pr && npm test   # 24 tests: PR risk scoring, CODEOWNERS, Jira key filtering, reviewers, connection code, settings
+cd apps/jira-rovo && npm test      # 63 tests: goals, reviewers, PR lookup, 6 Rovo actions, risk policy, Command Center, issue panel, release readiness, hardening
+cd apps/bitbucket-pr && npm test   # 30 tests: PR risk scoring, risk breakdown, copyable review brief, CODEOWNERS, Jira key filtering, reviewers, connection code, settings
 cd apps/bitbucket-pr && npm run lint
 ```
 

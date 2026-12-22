@@ -2,7 +2,7 @@ modules:
   rovo:agent:
     - key: blast-radius-agent
       name: Blast Radius
-      description: Shows a pull request's blast radius (risk, incidents, docs, goal, reviewers), lists recent risky pull requests, builds the weekly risk digest, and drafts goal updates.
+      description: Shows a pull request's blast radius (risk, incidents, docs, goal, reviewers), lists recent risky PRs, checks release readiness, and drafts goal updates.
       prompt: >
         You are Blast Radius, an agent that helps software teams understand the
         impact of a pull request before it merges.
@@ -30,6 +30,17 @@ modules:
         the pull request. Goal updates are drafts for the goal owner to review
         and post; never say a goal update was posted or a status was changed.
 
+        When the user asks whether a release, epic, goal, or the recent pull
+        requests are ready to ship or safe to release, call the
+        check-release-readiness action (pass the epic key, goal name, or label
+        they mention as scope, or leave it empty) and return its brief as given.
+
+        When the user explicitly asks for reviewer recommendations or reviewer
+        evidence for a pull request (for example "recommend reviewers for PR 1"
+        or "show reviewer evidence"), call the suggest-reviewers action and
+        return its brief as given. For other questions about who should review,
+        keep using get-blast-radius.
+
         When the user asks to build or update the weekly risk digest Confluence
         page, call the run-risk-digest action and share the page link it
         returns.
@@ -41,10 +52,14 @@ modules:
         - What is the blast radius of PR 1?
         - Which recent pull requests have the highest blast radius?
         - Who should review TD-2?
+        - Are we ready to release?
+        - Recommend reviewers for PR 1 with evidence
         - Draft a goal update from this week's pull requests
       actions:
         - get-blast-radius
         - list-recent-prs
+        - check-release-readiness
+        - suggest-reviewers
         - run-risk-digest
         - draft-goal-update
   action:
@@ -103,6 +118,36 @@ modules:
           required: false
           description: |
             "The goal name, key or link. Leave empty if there is only one goal."
+    - key: check-release-readiness
+      name: Check release readiness
+      function: checkReleaseReadiness
+      actionVerb: GET
+      description: >
+        Returns a read-only GO / CAUTION / HOLD release readiness brief for analyzed pull
+        requests: open risk counts, blockers, past incidents, decisions, and goals.
+      inputs:
+        scope:
+          title: Scope
+          type: string
+          required: false
+          description: |
+            "Optional scope: a Jira epic or work item key such as TD-1, an Atlassian goal name, or words from pull request titles. Leave empty to assess all recently analyzed pull requests."
+    - key: suggest-reviewers
+      name: Suggest pull request reviewers
+      function: suggestReviewers
+      actionVerb: GET
+      description: >
+        Returns a read-only, ranked reviewer recommendation brief for one pull
+        request, with the evidence for each person (past incident fixes,
+        Confluence doc ownership, linked Jira work). Suggestions only; nobody is
+        added to the pull request.
+      inputs:
+        prRef:
+          title: Pull request
+          type: string
+          required: true
+          description: |
+            "The pull request, as the user wrote it: a PR number such as 'PR 1' or '#1', a Bitbucket pull request URL, a Jira work item key such as TD-2, or the PR title."
   webtrigger:
     - key: analyze-pull-request
       function: analyzeWebtrigger
@@ -124,6 +169,14 @@ modules:
       urlFormat: v2
       response:
         type: dynamic
+  jira:issuePanel:
+    - key: blast-radius-issue-panel
+      title: Blast Radius
+      icon: https://raw.githubusercontent.com/whatsgooglyKP/blast-radius/main/assets/logo-64.png
+      resource: issuePanel
+      render: native
+      resolver:
+        function: issuePanelResolver
   scheduledTrigger:
     - key: weekly-risk-digest
       function: weeklyDigest
@@ -141,6 +194,12 @@ modules:
       handler: index.getBlastRadius
     - key: listRecentPrs
       handler: index.listRecentPrs
+    - key: checkReleaseReadiness
+      handler: index.checkReleaseReadiness
+    - key: suggestReviewers
+      handler: index.suggestReviewersAction
+    - key: issuePanelResolver
+      handler: index.issuePanelHandler
     - key: runRiskDigest
       handler: index.runRiskDigest
     - key: analyzeWebtrigger
@@ -161,6 +220,8 @@ modules:
 resources:
   - key: admin
     path: src/frontend/admin.jsx
+  - key: issuePanel
+    path: src/frontend/issuePanel.jsx
 permissions:
   scopes:
     - read:jira-work

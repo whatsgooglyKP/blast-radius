@@ -2,6 +2,8 @@ import Resolver from '@forge/resolver';
 import { getConnectionCode } from '../lib/connection';
 import { findSpace, listSpaces, runDigest } from '../lib/digest';
 import { parseGoalAri } from '../lib/goals';
+import { DEFAULT_RISK_POLICY, isDefaultPolicy, normalizeRiskPolicy } from '../lib/policyPure';
+import { recentPrRows, summarizeHealth } from '../lib/portfolio';
 import { listGoalDetails, syncFromTeamworkGraph } from '../lib/goalStore';
 import {
   digestTitle,
@@ -9,6 +11,9 @@ import {
   environmentType,
   getDigestSpace,
   getGoalSyncStatus,
+  getRiskPolicy,
+  resetRiskPolicy,
+  setRiskPolicy,
   setDigestSpace,
   setGoalSyncStatus,
 } from '../lib/settings';
@@ -156,6 +161,82 @@ resolver.define('syncGoals', async ({ payload, context }) => {
       // Status is best effort.
     }
     return { ...(await goalsView().catch(() => ({}))), result: { failed: true, errors: [e.message] } };
+  }
+});
+
+
+/** Command Center: health & diagnostics plus the recent PR risk table. */
+resolver.define('getCommandCenter', async ({ context }) => {
+  if (!fromAdminPage(context)) return ADMIN_ONLY;
+  try {
+    const records = (await listAnalyses()).map((e) => e.value);
+    let digestSpace = { key: 'PAY', source: 'default' };
+    try {
+      digestSpace = await getDigestSpace();
+    } catch (e) {
+      console.warn('Digest space lookup failed:', e.message);
+    }
+    let digestSpaceExists = null;
+    try {
+      digestSpaceExists = Boolean(await findSpace(digestSpace.key));
+    } catch (e) {
+      digestSpaceExists = null;
+    }
+    return {
+      health: summarizeHealth(records),
+      rows: recentPrRows(records, 25),
+      digestSpace,
+      digestSpaceExists,
+      retentionDays: 60,
+    };
+  } catch (e) {
+    console.error('Command Center load failed:', e.message);
+    return { error: 'Could not load Blast Radius diagnostics. Reload the page to try again.' };
+  }
+});
+
+const policyView = async () => {
+  const policy = await getRiskPolicy();
+  return {
+    sensitivePatterns: policy.sensitivePatterns,
+    fileThreshold: policy.fileThreshold,
+    custom: policy.custom && !isDefaultPolicy(policy),
+    updatedAt: policy.updatedAt,
+    defaults: { sensitivePatterns: [...DEFAULT_RISK_POLICY.sensitivePatterns], fileThreshold: DEFAULT_RISK_POLICY.fileThreshold },
+  };
+};
+
+resolver.define('getRiskPolicy', async ({ context }) => {
+  if (!fromAdminPage(context)) return ADMIN_ONLY;
+  try {
+    return await policyView();
+  } catch (e) {
+    return { error: 'Could not load the risk policy. Reload the page to try again.' };
+  }
+});
+
+resolver.define('saveRiskPolicy', async ({ payload, context }) => {
+  if (!fromAdminPage(context)) return ADMIN_ONLY;
+  const check = normalizeRiskPolicy(payload || {});
+  if (!check.ok) return { ok: false, message: check.message };
+  try {
+    await setRiskPolicy(check.policy);
+    console.log(`Risk policy saved: patterns=${check.policy.sensitivePatterns.length} fileThreshold=${check.policy.fileThreshold}`);
+    return { ok: true, message: 'Risk policy saved. It applies the next time a pull request is analyzed.', ...(await policyView()) };
+  } catch (e) {
+    console.error('Saving risk policy failed:', e.message);
+    return { ok: false, message: 'Could not save the risk policy. Try again.' };
+  }
+});
+
+resolver.define('resetRiskPolicy', async ({ context }) => {
+  if (!fromAdminPage(context)) return ADMIN_ONLY;
+  try {
+    await resetRiskPolicy();
+    console.log('Risk policy reset to defaults');
+    return { ok: true, message: 'Risk policy reset to defaults.', ...(await policyView()) };
+  } catch (e) {
+    return { ok: false, message: 'Could not reset the risk policy. Try again.' };
   }
 });
 

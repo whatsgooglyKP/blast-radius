@@ -24,6 +24,7 @@ import {
 } from './analyzePure';
 import { collectGoalLinks, withGoalDetails } from './goals';
 import { getGoalDetails, getGoalsFieldId, readGoalsForKeys } from './goalStore';
+import { getRiskPolicy } from './settings';
 import { withRetry } from './retry';
 import { resolverFromChangelog, suggestReviewers } from './reviewers';
 import { isDigestPage } from './settingsPure';
@@ -326,7 +327,13 @@ export const analyzePullRequest = async ({ jiraKeys = [], changedFiles = [], prT
   });
 
   // 5. Risk.
-  const risk = scoreRisk({ changedFiles: files, incidents: relatedIncidents, openBlockers, decisions: confluenceDecisions, prRisk });
+  let policy = null;
+  try {
+    policy = await getRiskPolicy();
+  } catch (e) {
+    notes.push(`Risk policy unavailable, using defaults: ${e.message}`);
+  }
+  const risk = scoreRisk({ changedFiles: files, incidents: relatedIncidents, openBlockers, decisions: confluenceDecisions, prRisk, policy });
 
   // 6. Goals this PR moves: the Goals field on each linked issue and on its
   //    parent (usually the epic), read with Jira REST as the app.
@@ -384,6 +391,9 @@ export const analyzePullRequest = async ({ jiraKeys = [], changedFiles = [], prT
     openBlockers: openBlockers.map(({ key, summary, status, url }) => ({ key, summary, status, url })),
     goals,
     goalSources,
+    // For the Jira issue panel: parent epics and related work items this PR touches.
+    parentKeys: [...new Set(rawIssues.map((i) => i.fields.parent && i.fields.parent.key).filter(Boolean))],
+    relatedKeys: [...neighbours.values()].map((n) => n.key),
     source: 'jira-confluence-rest',
     notes,
     generatedAt: new Date().toISOString(),

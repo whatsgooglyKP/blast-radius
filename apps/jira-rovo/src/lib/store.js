@@ -36,6 +36,8 @@ export const saveAnalysis = async (result, pr = {}, input = {}) => {
     openBlockers: (result.openBlockers || []).map(({ key, summary }) => ({ key, summary })),
     goals: (result.goals || []).map(({ id, uuid, name }) => ({ id, uuid, name })),
     goalSources: (result.goalSources || []).slice(0, 10),
+    parentKeys: (result.parentKeys || []).slice(0, 10),
+    relatedKeys: (result.relatedKeys || []).slice(0, 20),
     changedFiles: Array.isArray(input.changedFiles) ? input.changedFiles.filter((f) => typeof f === 'string').slice(0, 50) : [],
     prRisk:
       input.prRisk && typeof input.prRisk.score === 'number'

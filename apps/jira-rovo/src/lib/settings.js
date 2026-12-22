@@ -7,6 +7,7 @@
  */
 import { getAppContext } from '@forge/api';
 import { kvs } from '@forge/kvs';
+import { DEFAULT_RISK_POLICY, withPolicyDefaults } from './policyPure';
 import { digestTitleFor, envLabel, resolveDigestSpace } from './settingsPure';
 
 export { digestTitleFor, envLabel, resolveDigestSpace };
@@ -48,3 +49,23 @@ export const getGoalSyncStatus = async () => {
 };
 
 export const setGoalSyncStatus = (status) => kvs.set(GOAL_SYNC_KEY, { ...status, at: new Date().toISOString() });
+
+const RISK_POLICY_KEY = 'settings:risk-policy';
+
+/** Team risk policy (admin setting) with defaults filled in. */
+export const getRiskPolicy = async () => {
+  let stored = null;
+  try {
+    stored = await kvs.get(RISK_POLICY_KEY);
+  } catch (e) {
+    console.warn('Could not read risk policy:', e.message);
+  }
+  return { ...withPolicyDefaults(stored), custom: Boolean(stored), updatedAt: (stored && stored.updatedAt) || null };
+};
+
+export const setRiskPolicy = (policy) =>
+  kvs.set(RISK_POLICY_KEY, { sensitivePatterns: policy.sensitivePatterns, fileThreshold: policy.fileThreshold, updatedAt: new Date().toISOString() });
+
+export const resetRiskPolicy = () => kvs.delete(RISK_POLICY_KEY);
+
+export { DEFAULT_RISK_POLICY };

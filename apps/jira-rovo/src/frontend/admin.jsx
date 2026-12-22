@@ -11,7 +11,9 @@ import ForgeReconciler, {
   Select,
   Spinner,
   Stack,
+  Strong,
   Text,
+  Textfield,
   xcss,
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
@@ -289,6 +291,186 @@ const GoalsSection = () => {
   );
 };
 
+
+const RISK_LOZENGE = { high: 'removed', medium: 'moved', low: 'success' };
+
+const HealthSection = () => {
+  const [data, setData] = useState(null);
+  const load = () => {
+    setData(null);
+    safeInvoke('getCommandCenter').then(setData);
+  };
+  useEffect(load, []);
+  const h = data && data.health;
+  return (
+    <Stack space="space.100">
+      <Inline space="space.100" alignBlock="center">
+        <Heading size="medium">Health & diagnostics</Heading>
+        <Button appearance="subtle" onClick={load}>
+          Refresh
+        </Button>
+      </Inline>
+      {!data ? (
+        <Spinner label="Loading diagnostics" />
+      ) : data.error ? (
+        <ErrorNote title="Diagnostics unavailable">{data.error}</ErrorNote>
+      ) : (
+        <Stack space="space.100">
+          <Inline space="space.200" shouldWrap>
+            <Text>
+              <Strong>Analyzed PRs cached:</Strong> {h.analyzedPrs}
+            </Text>
+            <Text>
+              <Lozenge appearance="removed">High {h.high}</Lozenge> <Lozenge appearance="moved">Medium {h.medium}</Lozenge>{' '}
+              <Lozenge appearance="success">Low {h.low}</Lozenge>
+            </Text>
+            <Text>
+              <Strong>Open:</Strong> {h.openPrs} · <Strong>Blocked:</Strong> {h.blockedPrs}
+            </Text>
+          </Inline>
+          <Text>
+            <Strong>Last analysis:</Strong> {h.lastAnalyzedAt ? when(h.lastAnalyzedAt) : 'none yet'} ·{' '}
+            <Strong>Digest space:</Strong> {data.digestSpace.key} ({data.digestSpace.source}){' '}
+            {data.digestSpaceExists === false ? <Lozenge appearance="moved">not found</Lozenge> : null}
+            {data.digestSpaceExists === true ? <Lozenge appearance="success">ready</Lozenge> : null}
+          </Text>
+          <Text>Analyses are kept for {data.retentionDays} days. Bitbucket connection status is shown in Bitbucket workspace settings → Forge apps → Blast Radius.</Text>
+        </Stack>
+      )}
+    </Stack>
+  );
+};
+
+const RecentPrsSection = () => {
+  const [data, setData] = useState(null);
+  useEffect(() => {
+    safeInvoke('getCommandCenter').then(setData);
+  }, []);
+  const rows = (data && data.rows) || [];
+  return (
+    <Stack space="space.100">
+      <Heading size="medium">Recent pull request risk</Heading>
+      {!data ? (
+        <Spinner label="Loading pull requests" />
+      ) : data.error ? (
+        <ErrorNote title="Pull requests unavailable">{data.error}</ErrorNote>
+      ) : !rows.length ? (
+        <Text>No pull requests have been analyzed yet. Open a pull request in Bitbucket with Blast Radius installed.</Text>
+      ) : (
+        <Stack space="space.075">
+          {rows.map((r) => (
+            <Inline key={r.url || r.title} space="space.100" alignBlock="center" shouldWrap>
+              <Lozenge appearance={RISK_LOZENGE[r.riskLevel] || 'default'}>{String(r.riskLevel).toUpperCase()}</Lozenge>
+              {r.url ? (
+                <Link href={r.url} openNewTab>
+                  {r.prId ? `PR #${r.prId}: ` : ''}
+                  {r.title}
+                </Link>
+              ) : (
+                <Text>{r.title}</Text>
+              )}
+              <Lozenge>{r.state}</Lozenge>
+              <Text>
+                {r.jiraKeys.length ? `Jira: ${r.jiraKeys.join(', ')} · ` : ''}
+                Incidents: {r.incidents} · Blockers: {r.blockers}
+                {r.goals.length ? ` · Goals: ${r.goals.join('; ')}` : ''}
+                {r.analyzedAt ? ` · ${when(r.analyzedAt)}` : ''}
+              </Text>
+            </Inline>
+          ))}
+        </Stack>
+      )}
+    </Stack>
+  );
+};
+
+const RiskPolicySection = () => {
+  const [policy, setPolicy] = useState(null);
+  const [patterns, setPatterns] = useState('');
+  const [threshold, setThreshold] = useState('');
+  const [msg, setMsg] = useState(null);
+  const [busy, setBusy] = useState(false);
+
+  const apply = (p) => {
+    setPolicy(p);
+    if (p && !p.error) {
+      setPatterns((p.sensitivePatterns || []).join(', '));
+      setThreshold(String(p.fileThreshold));
+    }
+  };
+  useEffect(() => {
+    safeInvoke('getRiskPolicy').then(apply);
+  }, []);
+
+  const save = () => {
+    setBusy(true);
+    setMsg(null);
+    safeInvoke('saveRiskPolicy', { sensitivePatterns: patterns, fileThreshold: Number(threshold) })
+      .then((r) => {
+        setMsg({ ok: Boolean(r.ok), text: r.message || r.error || 'Could not save the risk policy.' });
+        if (r.ok) apply(r);
+      })
+      .finally(() => setBusy(false));
+  };
+  const reset = () => {
+    setBusy(true);
+    setMsg(null);
+    safeInvoke('resetRiskPolicy')
+      .then((r) => {
+        setMsg({ ok: Boolean(r.ok), text: r.message || r.error || 'Could not reset the risk policy.' });
+        if (r.ok) apply(r);
+      })
+      .finally(() => setBusy(false));
+  };
+
+  return (
+    <Stack space="space.100">
+      <Inline space="space.100" alignBlock="center">
+        <Heading size="medium">Risk policy</Heading>
+        {policy && !policy.error ? (
+          <Lozenge appearance={policy.custom ? 'inprogress' : 'default'}>{policy.custom ? 'Custom' : 'Defaults'}</Lozenge>
+        ) : null}
+      </Inline>
+      <Text>
+        Choose which changed paths count as sensitive (comma-separated, matched anywhere in the path) and how many changed
+        files count as a wide change. Changes apply the next time a pull request is analyzed.
+      </Text>
+      {!policy ? (
+        <Spinner label="Loading risk policy" />
+      ) : policy.error ? (
+        <ErrorNote title="Risk policy unavailable">{policy.error}</ErrorNote>
+      ) : (
+        <Stack space="space.100">
+          <Text>
+            <Strong>Sensitive path patterns</Strong>
+          </Text>
+          <Textfield value={patterns} onChange={(e) => setPatterns(e.target.value)} placeholder="payments, auth, billing" />
+          <Text>
+            <Strong>Wide-change threshold (files)</Strong>
+          </Text>
+          <Box xcss={selectWidth}>
+            <Textfield type="number" value={threshold} onChange={(e) => setThreshold(e.target.value)} />
+          </Box>
+          {policy.updatedAt ? <Text>Last updated {when(policy.updatedAt)}</Text> : null}
+          <Inline space="space.100">
+            <Button appearance="primary" onClick={save} isDisabled={busy}>
+              Save policy
+            </Button>
+            <Button onClick={reset} isDisabled={busy}>
+              Reset to defaults
+            </Button>
+          </Inline>
+        </Stack>
+      )}
+      {msg ? (
+        <SectionMessage appearance={msg.ok ? 'success' : 'warning'}>
+          <Text>{msg.text}</Text>
+        </SectionMessage>
+      ) : null}
+    </Stack>
+  );
+};
+
 const App = () => {
   const [overview, setOverview] = useState(null);
   useEffect(() => {
@@ -297,9 +479,13 @@ const App = () => {
   return (
     <Stack space="space.300">
       <EnvironmentBanner overview={overview} />
+      <Heading size="large">Blast Radius Command Center</Heading>
+      <HealthSection />
+      <RecentPrsSection />
       <ConnectionSection />
       <DigestSection overview={overview} />
       <GoalsSection />
+      <RiskPolicySection />
     </Stack>
   );
 };

@@ -1,3 +1,5 @@
+import { isDefaultPolicy, sensitiveMatcher, withPolicyDefaults } from './policyPure.js';
+
 /**
  * Pure helpers for Blast Radius impact analysis (no Forge imports, unit tested).
  */
@@ -71,22 +73,53 @@ export const searchIncidentsWithFallback = async (runJql, clauses) => {
  * open blockers. Otherwise (direct calls, Rovo) it scores sensitive paths
  * itself. Thresholds: high >= 4, medium >= 2.
  */
-export const scoreRisk = ({ changedFiles = [], incidents = [], openBlockers = [], decisions = [], prRisk = null }) => {
+export const scoreRisk = ({ changedFiles = [], incidents = [], openBlockers = [], decisions = [], prRisk = null, policy = null }) => {
   const reasons = [];
   let score = 0;
-  if (prRisk && typeof prRisk.score === 'number') {
+  const pol = withPolicyDefaults(policy);
+  const custom = !isDefaultPolicy(pol);
+  const isTest = (f) => /(^|\/)(test|tests|__tests__|spec)\//i.test(f) || /\.(test|spec)\.[a-z]+$/i.test(f);
+  const defaultSensitive = (files) => [
+    ...new Set(files.filter((f) => !isTest(f) && SENSITIVE_PATH.test(f)).map((f) => dirname(f) || f)),
+  ];
+
+  if (prRisk && typeof prRisk.score === 'number' && !custom) {
     score += Math.max(0, Math.min(prRisk.score, 6));
     for (const r of (prRisk.reasons || []).slice(0, 6)) reasons.push(String(r).slice(0, 200));
+  } else if (prRisk && typeof prRisk.score === 'number') {
+    // Custom team policy: keep the PR app's score, then adjust the sensitive-path
+    // and wide-change points so the admin's policy decides those two signals.
+    score += Math.max(0, Math.min(prRisk.score, 6));
+    for (const r of (prRisk.reasons || []).slice(0, 6)) reasons.push(String(r).slice(0, 200));
+    const wasSensitive = defaultSensitive(changedFiles).length > 0;
+    const matches = sensitiveMatcher(pol.sensitivePatterns);
+    const nowSensitive = [...new Set(changedFiles.filter((f) => !isTest(f) && matches(f)).map((f) => dirname(f) || f))];
+    if (nowSensitive.length && !wasSensitive) {
+      score += 2;
+      reasons.push(`Team risk policy: touches a sensitive path (${nowSensitive.slice(0, 3).join(', ')}).`);
+    } else if (!nowSensitive.length && wasSensitive) {
+      score = Math.max(0, score - 2);
+      reasons.push('Team risk policy: the changed paths are not on the sensitive path list.');
+    }
+    const wasWide = changedFiles.length > 20;
+    const nowWide = changedFiles.length > pol.fileThreshold;
+    if (nowWide && !wasWide) {
+      score += 1;
+      reasons.push(`Team risk policy: ${changedFiles.length} files changed (threshold ${pol.fileThreshold}).`);
+    } else if (!nowWide && wasWide) {
+      score = Math.max(0, score - 1);
+    }
   } else {
-    const isTest = (f) => /(^|\/)(test|tests|__tests__|spec)\//i.test(f) || /\.(test|spec)\.[a-z]+$/i.test(f);
+    const matches = custom ? sensitiveMatcher(pol.sensitivePatterns) : (f) => SENSITIVE_PATH.test(f);
     const sensitive = [
-      ...new Set(changedFiles.filter((f) => !isTest(f) && SENSITIVE_PATH.test(f)).map((f) => dirname(f) || f)),
+      ...new Set(changedFiles.filter((f) => !isTest(f) && matches(f)).map((f) => dirname(f) || f)),
     ];
     if (sensitive.length) {
       score += 2;
       reasons.push(`Touches a sensitive area (${sensitive.slice(0, 3).join(', ')}).`);
     }
-    if (changedFiles.length > 20) {
+    const threshold = custom ? pol.fileThreshold : 20;
+    if (changedFiles.length > threshold) {
       score += 1;
       reasons.push(`Large change: ${changedFiles.length} files.`);
     }

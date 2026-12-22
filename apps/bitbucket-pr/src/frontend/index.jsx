@@ -45,6 +45,7 @@ const IssueLine = ({ issue, extra }) => (
  */
 const App = () => {
   const [result, setResult] = useState(null);
+  const [showBrief, setShowBrief] = useState(false);
 
   const load = () => {
     setResult(null);
@@ -79,7 +80,7 @@ const App = () => {
     );
   }
 
-  const { summary, impact, impactError, risk, reviewers = [], authorOnly, connected, reconnect, environment } = result;
+  const { summary, impact, impactError, risk, reviewers = [], authorOnly, connected, reconnect, environment, riskBreakdown, reviewBrief } = result;
   const nonProd = environment && environment !== 'PRODUCTION';
   const added = summary.files.reduce((sum, f) => sum + f.linesAdded, 0);
   const removed = summary.files.reduce((sum, f) => sum + f.linesRemoved, 0);
@@ -111,6 +112,26 @@ const App = () => {
           <Text>Based on {risk.source}.</Text>
         </Stack>
       </SectionMessage>
+
+      {riskBreakdown && (
+        <Section title={`Risk score breakdown: ${riskBreakdown.score}/100`}>
+          {riskBreakdown.factors.length ? (
+            riskBreakdown.factors.map((f) => (
+              <Text key={f.label}>
+                <Strong>+${f.points}</Strong> {f.label}
+                {f.informational ? ' · review note' : ''}
+              </Text>
+            ))
+          ) : (
+            <Empty>No risk factors found.</Empty>
+          )}
+          <Text>
+            Total <Strong>{riskBreakdown.score}/100</Strong>
+            {riskBreakdown.capped ? ' (capped at 100)' : ''} · {riskBreakdown.thresholds}. The badge above uses the same
+            signals.
+          </Text>
+        </Section>
+      )}
 
       {!impact && (
         <Text>
@@ -251,6 +272,22 @@ const App = () => {
           ))}
         <Text>Suggestions only: Blast Radius never adds reviewers to the pull request.</Text>
       </Section>
+
+      {reviewBrief && (
+        <Section title="Copyable review summary">
+          <Inline>
+            <Button onClick={() => setShowBrief((v) => !v)}>
+              {showBrief ? 'Hide review summary' : 'Show copyable review summary'}
+            </Button>
+          </Inline>
+          {showBrief && (
+            <Stack space="space.050">
+              <Text>Select the text below and copy it into a pull request comment. Nothing is posted for you.</Text>
+              <CodeBlock language="markdown" text={reviewBrief} shouldWrapLongLines />
+            </Stack>
+          )}
+        </Section>
+      )}
     </Stack>
   );
 };
